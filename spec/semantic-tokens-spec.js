@@ -1285,6 +1285,8 @@ describe("semantic-tokens", () => {
     addProvider({ semanticTokens: () => [token(0, 0, 5, "keyword")] });
     await microtasks();
     expect(previousManager.states.size).toBe(0);
+    expect(previousManager.tracker.states.size).toBe(0);
+    expect(manager.tracker.states.has(editor)).toBe(true);
     expect(classes()).toEqual(["semantic-tokens syntax--keyword"]);
     lumine.commands.dispatch(lumine.workspace.getElement(), "semantic-tokens:toggle");
     expect(lumine.config.get("semantic-tokens.enabled")).toBe(false);

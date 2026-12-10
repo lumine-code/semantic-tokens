@@ -17,6 +17,7 @@ describe("semantic token viewport tracking", () => {
     tracker.onDidBecomeStale(({ editor: target }) => {
       requests.push(tracker.measureRangeForEditor(target));
     });
+    tracker.watchEditor(editor);
   }
 
   beforeEach(async () => {
