@@ -4,19 +4,19 @@ describe("semantic token viewport tracking", () => {
     await lumine.packages.activatePackage("language-text");
   });
 
-  let editor, tracker, requests, intersectionObservers, resizeObservers;
+  const ViewportTracker = require("../lib/viewport-tracker");
+  let editor, element, tracker, requests;
 
-  const intersect = (observer, width, height) =>
-    observer.callback([{ intersectionRect: { width, height } }]);
+  function resize(viewportHeight = 600) {
+    element.emitter.emit("did-change-scroll-geometry", { viewportHeight });
+  }
 
-  function observerFor(callback, observers) {
-    const observer = {
-      callback,
-      observe: jasmine.createSpy("observe"),
-      disconnect: jasmine.createSpy("disconnect"),
-    };
-    observers.push(observer);
-    return observer;
+  function trackViewport() {
+    tracker = new ViewportTracker();
+    requests = [];
+    tracker.onDidBecomeStale(({ editor: target }) => {
+      requests.push(tracker.measureRangeForEditor(target));
+    });
   }
 
   beforeEach(async () => {
@@ -30,22 +30,15 @@ describe("semantic token viewport tracking", () => {
     spyOn(editor, "getFirstVisibleScreenRow").and.returnValue(0);
     spyOn(editor, "getLastVisibleScreenRow").and.returnValue(20);
 
-    // Deliver layout observers explicitly so the fake clock does not depend
-    // on Chromium deciding when an offscreen test window should render.
-    intersectionObservers = [];
-    resizeObservers = [];
-    spyOn(window, "IntersectionObserver").and.callFake(function (callback) {
-      return observerFor(callback, intersectionObservers);
-    });
-    spyOn(window, "ResizeObserver").and.callFake(function (callback) {
-      return observerFor(callback, resizeObservers);
-    });
-    const ViewportTracker = require("../lib/viewport-tracker");
-    tracker = new ViewportTracker();
-    requests = [];
-    tracker.onDidBecomeStale(({ editor: target }) => {
-      requests.push(tracker.measureRangeForEditor(target));
-    });
+    // Keep the initial visibility and event delivery independent of the test
+    // window's paint timing while exercising the editor event subscriptions.
+    element = editor.getElement();
+    spyOn(element, "isVisible").and.returnValue(true);
+    spyOn(element, "onDidChangeScrollGeometry").and.callThrough();
+    spyOn(element, "onDidChangeVisibility").and.callThrough();
+    trackViewport();
+    await Promise.resolve();
+    requests.length = 0;
   });
 
   afterEach(() => {
@@ -62,17 +55,17 @@ describe("semantic token viewport tracking", () => {
 
   it("requests rows newly revealed by a taller viewport", () => {
     editor.getLastVisibleScreenRow.and.returnValue(200);
-    resizeObservers[0].callback();
+    resize();
     advanceClock(150);
     expect(requests).toEqual([[0, 250]]);
   });
 
   it("coalesces successive layout changes before reporting the settled viewport", () => {
     editor.getLastVisibleScreenRow.and.returnValue(200);
-    resizeObservers[0].callback();
+    resize();
     advanceClock(100);
     editor.getLastVisibleScreenRow.and.returnValue(250);
-    resizeObservers[0].callback();
+    resize(750);
     advanceClock(150);
     expect(requests).toEqual([[0, 300]]);
   });
@@ -81,7 +74,7 @@ describe("semantic token viewport tracking", () => {
     const changed = [];
     tracker.onDidChangeViewport(({ editor: target }) => changed.push(target));
     editor.getLastVisibleScreenRow.and.returnValue(200);
-    resizeObservers[0].callback();
+    resize();
     expect(changed).toEqual([editor]);
     expect(requests).toEqual([]);
     expect(tracker.visibleRangeForEditor(editor)).toEqual([0, 200]);
@@ -90,39 +83,77 @@ describe("semantic token viewport tracking", () => {
   });
 
   it("requests the first measured viewport after an unrendered editor is revealed", () => {
+    const changed = jasmine.createSpy("viewport changed");
+    tracker.onDidChangeViewport(changed);
+    element.emitter.emit("did-change-visibility", false);
     editor.getFirstVisibleScreenRow.and.returnValue(NaN);
     editor.getLastVisibleScreenRow.and.returnValue(NaN);
     expect(tracker.measureRangeForEditor(editor)).toEqual([0, 50]);
+
+    resize();
+    advanceClock(150);
+    expect(changed).not.toHaveBeenCalled();
+    expect(requests).toEqual([]);
+
     editor.getFirstVisibleScreenRow.and.returnValue(300);
     editor.getLastVisibleScreenRow.and.returnValue(320);
-    intersect(intersectionObservers[0], 800, 400);
+    element.emitter.emit("did-change-visibility", true);
+    element.emitter.emit("did-change-visibility", true);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(requests).toEqual([[250, 370]]);
+
+    element.emitter.emit("did-change-visibility", false);
+    editor.getFirstVisibleScreenRow.and.returnValue(400);
+    editor.getLastVisibleScreenRow.and.returnValue(420);
+    element.emitter.emit("did-change-visibility", true);
+    expect(requests).toEqual([
+      [250, 370],
+      [350, 470],
+    ]);
+  });
+
+  it("catches up once when the renderer is already visible at attachment", async () => {
+    tracker.dispose();
+    element.onDidChangeScrollGeometry.calls.reset();
+    editor.getFirstVisibleScreenRow.and.returnValue(300);
+    editor.getLastVisibleScreenRow.and.returnValue(320);
+
+    trackViewport();
+    element.emitter.emit("did-attach");
+    expect(requests).toEqual([]);
+    await Promise.resolve();
+
+    expect(element.onDidChangeScrollGeometry).toHaveBeenCalledTimes(1);
     expect(requests).toEqual([[250, 370]]);
   });
 
   it("suppresses settled viewport events during edits and resumes afterwards", () => {
     editor.setText("x\n".repeat(2100));
     editor.getLastVisibleScreenRow.and.returnValue(200);
-    resizeObservers[0].callback();
+    resize();
     advanceClock(150);
     expect(requests).toEqual([]);
 
     advanceClock(editor.getBuffer().stoppedChangingDelay + 1);
-    resizeObservers[0].callback();
-    tracker.scheduleEmit(tracker.states.get(editor));
+    resize();
     advanceClock(150);
     expect(requests).toEqual([[0, 250]]);
   });
 
-  it("disconnects observers and ignores queued callbacks after disposal", () => {
+  it("disposes editor subscriptions and ignores retired callbacks", () => {
+    const geometry = element.onDidChangeScrollGeometry.calls.mostRecent();
+    const visibility = element.onDidChangeVisibility.calls.mostRecent();
+    const disposeGeometry = spyOn(geometry.returnValue, "dispose").and.callThrough();
+    const disposeVisibility = spyOn(visibility.returnValue, "dispose").and.callThrough();
     const changed = [];
     tracker.onDidChangeViewport(({ editor: target }) => changed.push(target));
     editor.getLastVisibleScreenRow.and.returnValue(200);
-    resizeObservers[0].callback();
+    resize();
     tracker.dispose();
-    expect(resizeObservers[0].disconnect).toHaveBeenCalled();
-    expect(intersectionObservers[0].disconnect).toHaveBeenCalled();
-    resizeObservers[0].callback();
-    intersect(intersectionObservers[0], 800, 400);
+    expect(disposeGeometry).toHaveBeenCalled();
+    expect(disposeVisibility).toHaveBeenCalled();
+    geometry.args[0]();
+    visibility.args[0](true);
     advanceClock(150);
     expect(requests).toEqual([]);
     expect(changed).toEqual([editor]);
