@@ -73,6 +73,23 @@ describe("semantic token manager performance boundaries", () => {
     return { values, map, queries, builds, policy };
   }
 
+  it("only measures a settled viewport when a range can be fetched or replaced", async () => {
+    const element = editor.getElement();
+    await waitForFrames(() => element.isVisible());
+    const state = manager.states.get(editor);
+    const measure = spyOn(editor, "getVisibleBufferRowRange").and.callThrough();
+
+    element.emitter.emit("did-change-scroll-top", 10);
+    advanceClock(150);
+    expect(measure).not.toHaveBeenCalled();
+
+    element.emitter.emit("did-change-scroll-top", 20);
+    // The provider can start a range request after the scroll but before it settles.
+    state.pendingRange = [0, editor.getBuffer().getLastRow()];
+    advanceClock(150);
+    expect(measure).toHaveBeenCalledOnceWith({ margin: 0 });
+  });
+
   it("bounds markers to rendered columns on a dense row and updates them on horizontal scroll", async () => {
     editor.update({ softWrapped: false, unwrappedLineLengthLimit: Infinity });
     const { state, fullFetch } = await classify(
@@ -126,8 +143,10 @@ describe("semantic token manager performance boundaries", () => {
     }));
     const { state, fullFetch } = await classify("spri\n".repeat(tokens.length), tokens);
     let first = 200;
-    spyOn(manager.tracker, "visibleRangeForEditor").and.callFake(() => [first, first + 20]);
-    spyOn(manager.tracker, "measureRangeForEditor").and.callFake(() => [first, first + 30]);
+    spyOn(manager.tracker, "rangeForEditor").and.callFake((_editor, margin = 0) => [
+      first,
+      first + (margin ? 30 : 20),
+    ]);
     await manager.renderCachedTokens(state);
     const oldMarkers = new Set(state.markerTokens.keys());
     const oldTokens = [...state.markerTokens.values()];

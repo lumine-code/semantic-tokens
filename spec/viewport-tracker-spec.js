@@ -14,8 +14,8 @@ describe("semantic token viewport tracking", () => {
   function trackViewport() {
     tracker = new ViewportTracker();
     requests = [];
-    tracker.onDidBecomeStale(({ editor: target }) => {
-      requests.push(tracker.measureRangeForEditor(target));
+    tracker.onDidBecomeStale(({ range }) => {
+      requests.push(range);
     });
     tracker.watchEditor(editor);
   }
@@ -58,7 +58,7 @@ describe("semantic token viewport tracking", () => {
     editor.getLastVisibleScreenRow.and.returnValue(200);
     resize();
     advanceClock(150);
-    expect(requests).toEqual([[0, 250]]);
+    expect(requests).toEqual([[0, 200]]);
   });
 
   it("coalesces successive layout changes before reporting the settled viewport", () => {
@@ -68,7 +68,7 @@ describe("semantic token viewport tracking", () => {
     editor.getLastVisibleScreenRow.and.returnValue(250);
     resize(750);
     advanceClock(150);
-    expect(requests).toEqual([[0, 300]]);
+    expect(requests).toEqual([[0, 250]]);
   });
 
   it("announces viewport changes immediately while deferring remote range requests", () => {
@@ -78,9 +78,22 @@ describe("semantic token viewport tracking", () => {
     resize();
     expect(changed).toEqual([editor]);
     expect(requests).toEqual([]);
-    expect(tracker.visibleRangeForEditor(editor)).toEqual([0, 200]);
+    expect(tracker.rangeForEditor(editor)).toEqual([0, 200]);
     advanceClock(150);
-    expect(requests).toEqual([[0, 250]]);
+    expect(requests).toEqual([[0, 200]]);
+  });
+
+  it("reports horizontal motion immediately even when the visible rows stay the same", () => {
+    const changed = jasmine.createSpy("changed column viewport");
+    tracker.onDidChangeViewport(changed);
+    element.emitter.emit("did-change-scroll-left", 20);
+    advanceClock(100);
+    element.emitter.emit("did-change-scroll-left", 35);
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(requests).toEqual([]);
+
+    advanceClock(150);
+    expect(requests).toEqual([[0, 20]]);
   });
 
   it("requests the first measured viewport after an unrendered editor is revealed", () => {
@@ -89,7 +102,8 @@ describe("semantic token viewport tracking", () => {
     element.emitter.emit("did-change-visibility", false);
     editor.getFirstVisibleScreenRow.and.returnValue(NaN);
     editor.getLastVisibleScreenRow.and.returnValue(NaN);
-    expect(tracker.measureRangeForEditor(editor)).toEqual([0, 50]);
+    expect(tracker.rangeForEditor(editor)).toEqual([0, 0]);
+    expect(tracker.rangeForEditor(editor, 50)).toEqual([0, 50]);
 
     resize();
     advanceClock(150);
@@ -101,16 +115,35 @@ describe("semantic token viewport tracking", () => {
     element.emitter.emit("did-change-visibility", true);
     element.emitter.emit("did-change-visibility", true);
     expect(changed).toHaveBeenCalledTimes(1);
-    expect(requests).toEqual([[250, 370]]);
+    expect(requests).toEqual([[300, 320]]);
 
     element.emitter.emit("did-change-visibility", false);
     editor.getFirstVisibleScreenRow.and.returnValue(400);
     editor.getLastVisibleScreenRow.and.returnValue(420);
     element.emitter.emit("did-change-visibility", true);
     expect(requests).toEqual([
-      [250, 370],
-      [350, 470],
+      [300, 320],
+      [400, 420],
     ]);
+  });
+
+  it("retires queued and subsequent scroll notifications while the view is hidden", () => {
+    const changed = jasmine.createSpy("changed viewport");
+    tracker.onDidChangeViewport(changed);
+    element.emitter.emit("did-change-scroll-top", 10);
+    expect(changed).toHaveBeenCalledTimes(1);
+
+    element.emitter.emit("did-change-visibility", false);
+    editor.getFirstVisibleScreenRow.and.returnValue(300);
+    editor.getLastVisibleScreenRow.and.returnValue(320);
+    element.emitter.emit("did-change-scroll-top", 20);
+    advanceClock(150);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(requests).toEqual([]);
+
+    element.emitter.emit("did-change-visibility", true);
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(requests).toEqual([[300, 320]]);
   });
 
   it("catches up once when the renderer is already visible at attachment", async () => {
@@ -125,7 +158,7 @@ describe("semantic token viewport tracking", () => {
     await Promise.resolve();
 
     expect(element.onDidChangeScrollGeometry).toHaveBeenCalledTimes(1);
-    expect(requests).toEqual([[250, 370]]);
+    expect(requests).toEqual([[300, 320]]);
   });
 
   it("suppresses settled viewport events during edits and resumes afterwards", () => {
@@ -138,7 +171,7 @@ describe("semantic token viewport tracking", () => {
     advanceClock(editor.getBuffer().stoppedChangingDelay + 1);
     resize();
     advanceClock(150);
-    expect(requests).toEqual([[0, 250]]);
+    expect(requests).toEqual([[0, 200]]);
   });
 
   it("disposes editor subscriptions and ignores retired callbacks", () => {

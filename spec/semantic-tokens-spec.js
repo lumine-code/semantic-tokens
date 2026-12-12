@@ -642,11 +642,11 @@ describe("semantic-tokens", () => {
       advanceClock(editor.getBuffer().stoppedChangingDelay + 1);
       const firstRow = spyOn(editor, "getFirstVisibleScreenRow").and.returnValue(100);
       const lastRow = spyOn(editor, "getLastVisibleScreenRow").and.returnValue(120);
-      const tracker = manager.tracker;
+      const element = editor.getElement();
       return (first, last) => {
         firstRow.and.returnValue(first);
         lastRow.and.returnValue(last);
-        tracker.scheduleEmit(tracker.states.get(editor));
+        element.emitter.emit("did-change-scroll-geometry", { viewportHeight: 400 });
       };
     }
 
@@ -1270,6 +1270,26 @@ describe("semantic-tokens", () => {
     expect(state.markers.length).toBe(0);
     expect(state.layer.getMarkerCount()).toBe(0);
     expect(state.layerDecoration.overridePropertiesByMarker.size).toBe(0);
+  });
+
+  it("releases the viewport and aborts its pending tokens when the editor is destroyed", async () => {
+    const answer = Promise.withResolvers();
+    let signal;
+    addProvider({
+      semanticTokens: (_editor, request) => {
+        signal = request.signal;
+        return answer.promise;
+      },
+    });
+    await microtasks();
+    expect(signal?.aborted).toBe(false);
+
+    editor.destroy();
+    expect(signal?.aborted).toBe(true);
+    expect(manager.tracker.states.has(editor)).toBe(false);
+    answer.resolve([token(0, 0, 5, "string")]);
+    await microtasks();
+    expect(manager.states.has(editor)).toBe(false);
   });
 
   it("disposes pending work and restores one working manager after reactivation", async () => {

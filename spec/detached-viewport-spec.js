@@ -20,6 +20,8 @@ describe("Viewport tracking across editor windows", () => {
     const ViewportTracker = require("../lib/viewport-tracker");
     tracker = new ViewportTracker();
     tracker.watchEditor(editor);
+    await Promise.resolve();
+    element.emitter.emit("did-change-visibility", true);
   });
 
   afterEach(async () => {
@@ -40,6 +42,7 @@ describe("Viewport tracking across editor windows", () => {
     expect(element.onDidChangeVisibility).toHaveBeenCalledTimes(2);
 
     const setTimer = spyOn(target, "setTimeout").and.callThrough();
+    element.emitter.emit("did-change-visibility", true);
     element.emitter.emit("did-change-scroll-top", 10);
     const timer = setTimer.calls.all().find(({ args }) => args[1] === 150);
     expect(typeof timer?.args[0]).toBe("function");
@@ -67,10 +70,16 @@ describe("Viewport tracking across editor windows", () => {
     element.emitter.emit("did-change-visibility", true);
     const geometry = element.onDidChangeScrollGeometry.calls.mostRecent().args[0];
     const visibility = element.onDidChangeVisibility.calls.mostRecent().args[0];
+    // Keep the runner's clock in charge when the editor returns to this window.
+    window.setTimeout.calls.reset();
+    element.emitter.emit("did-change-scroll-top", 10);
+    const retired = window.setTimeout.calls.all().find(({ args }) => args[1] === 150);
+    expect(typeof retired?.args[0]).toBe("function");
     await lumine.workspace.movePaneItem(editor, {
       targetPane: extra.getEditorContainer().getActivePane(),
     });
     await lumine.workspace.movePaneItem(editor, { targetPane: originalPane });
+    element.emitter.emit("did-change-visibility", true);
     advanceClock(200);
     editor.getLastVisibleScreenRow.and.returnValue(100);
     const stale = jasmine.createSpy("stale from retired event");
@@ -80,8 +89,19 @@ describe("Viewport tracking across editor windows", () => {
     geometry();
     visibility(false);
     visibility(true);
+    retired.args[0]();
     expect(changed).not.toHaveBeenCalled();
     advanceClock(200);
     expect(stale).not.toHaveBeenCalled();
+
+    element.emitter.emit("did-change-scroll-top", 20);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(changed.calls.first().args[0].editor).toBe(editor);
+    advanceClock(149);
+    expect(stale).not.toHaveBeenCalled();
+    advanceClock(1);
+    expect(stale).toHaveBeenCalledTimes(1);
+    expect(stale.calls.first().args[0].editor).toBe(editor);
+    expect(stale.calls.first().args[0].range).toEqual([0, 100]);
   });
 });
