@@ -1,9 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
-let tick;
-beforeEach((t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
-  tick = (ms) => t.mock.timers.tick(ms);
-});
+const { startEditClock, stopEditClock } = require("./editor-fixtures");
 const assert = require("node:assert/strict");
 const os = require("os");
 const path = require("path");
@@ -22,15 +18,16 @@ describe("semantic token manager performance boundaries", () => {
     await lumine.packages.activatePackage("language-text");
   });
 
-  let mainModule, manager, editor, disposables;
+  let mainModule, manager, editor, disposables, tick;
 
-  beforeEach(async () => {
+  beforeEach(async (t) => {
     const workspaceElement = lumine.workspace.getElement();
     workspaceElement.style.width = "800px";
     workspaceElement.style.height = "400px";
     globalThis.attachToDOM(workspaceElement);
     disposables = new CompositeDisposable();
     editor = await lumine.workspace.open(path.join(os.tmpdir(), "semantic-token-performance.txt"));
+    tick = startEditClock(t);
     const pack = await lumine.packages.activatePackage(packageRoot);
     mainModule = pack.mainModule;
     manager = mainModule.manager;
@@ -38,9 +35,14 @@ describe("semantic token manager performance boundaries", () => {
     await microtasks();
   });
 
-  afterEach(async () => {
-    disposables.dispose();
-    await lumine.packages.deactivatePackage("semantic-tokens");
+  afterEach(async (t) => {
+    try {
+      disposables.dispose();
+      await lumine.packages.deactivatePackage("semantic-tokens");
+    } finally {
+      await stopEditClock(t, tick);
+      tick = null;
+    }
     for (const open of lumine.workspace.getTextEditors()) open.destroy();
   });
 

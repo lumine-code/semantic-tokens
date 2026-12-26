@@ -1,9 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
-let tick;
-beforeEach((t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
-  tick = (ms) => t.mock.timers.tick(ms);
-});
+const { startEditClock, stopEditClock } = require("./editor-fixtures");
 const assert = require("node:assert/strict");
 const os = require("os");
 const path = require("path");
@@ -11,6 +7,7 @@ const { CompositeDisposable, Emitter } = require("lumine");
 const { propertiesFor } = require("../../lib/semantic-scope-map");
 
 const packageRoot = path.join(__dirname, "../..");
+const realTimeout = window.setTimeout;
 
 // Flushes pending microtasks so the fetch chains settle without advancing the
 // fake clock. The marker batches yield through setTimeout(0), so a build that
@@ -33,13 +30,13 @@ describe("semantic-tokens", () => {
     await lumine.packages.activatePackage("language-text");
   });
 
-  let mainModule, manager, editor, disposables;
+  let mainModule, manager, editor, disposables, tick;
 
   const stateFor = () => manager.states.get(editor);
   const spans = () => [...editor.getElement().querySelectorAll(".line .semantic-tokens")];
   const classes = () => spans().map((span) => span.className);
 
-  beforeEach(async () => {
+  beforeEach(async (t) => {
     const workspaceElement = lumine.workspace.getElement();
     workspaceElement.style.width = "800px";
     workspaceElement.style.height = "400px";
@@ -48,6 +45,7 @@ describe("semantic-tokens", () => {
     lumine.notifications.clear();
 
     editor = await lumine.workspace.open(path.join(os.tmpdir(), "semantic-tokens-example.js"));
+    tick = startEditClock(t);
     editor.setText("const sum = add(first, second);\nlet x = 5;\n");
     tick(editor.getBuffer().stoppedChangingDelay + 1);
 
@@ -58,9 +56,14 @@ describe("semantic-tokens", () => {
     await microtasks();
   });
 
-  afterEach(async () => {
-    disposables.dispose();
-    await lumine.packages.deactivatePackage("semantic-tokens");
+  afterEach(async (t) => {
+    try {
+      disposables.dispose();
+      await lumine.packages.deactivatePackage("semantic-tokens");
+    } finally {
+      await stopEditClock(t, tick);
+      tick = null;
+    }
     for (const open of lumine.workspace.getTextEditors()) open.destroy();
   });
 
@@ -1302,7 +1305,9 @@ describe("semantic-tokens", () => {
       assert.equal(calls.length, before + 1);
     });
 
-    it("refreshes the editor that dispatched the command when another pane is active", async () => {
+    it("refreshes the editor that dispatched the command when another pane is active", async (t) => {
+      await stopEditClock(t, tick);
+      tick = null;
       const calls = [];
       addProvider({
         semanticTokens: (target) => {
@@ -1360,23 +1365,30 @@ describe("semantic-tokens", () => {
     assert.equal(spans().length, 0);
   });
 
-  it("stops a batched marker build when highlighting is switched off", async () => {
+  it("stops a batched marker build when highlighting is switched off", async (t) => {
     editor.setText("x\n".repeat(4001));
     tick(editor.getBuffer().stoppedChangingDelay + 1);
+    const builds = t.mock.method(manager, "buildMarkers");
     const tokens = Array.from({ length: 4001 }, (_, row) => token(row, 0, 1, "variable"));
     addProvider({ semanticTokens: () => tokens });
     await microtasks();
     const state = stateFor();
     assert.equal(state.markers.length, 2000);
+    const pending = builds.mock.calls.at(-1).result;
     lumine.config.set("semantic-tokens.enabled", false);
-    tick(0);
+    await stopEditClock(t, tick);
+    tick = null;
+    assert.equal(window.setTimeout, realTimeout);
+    assert.equal(await Promise.race([pending, Promise.resolve("still pending")]), false);
     await microtasks();
     assert.equal(state.markers.length, 0);
     assert.equal(state.layer.getMarkerCount(), 0);
     assert.equal(state.layerDecoration.overridePropertiesByMarker.size, 0);
   });
 
-  it("releases the viewport and aborts its pending tokens when the editor is destroyed", async () => {
+  it("releases the viewport and aborts its pending tokens when the editor is destroyed", async (t) => {
+    await stopEditClock(t, tick);
+    tick = null;
     const answer = Promise.withResolvers();
     let signal;
     addProvider({

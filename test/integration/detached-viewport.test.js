@@ -1,9 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
-let tick;
-beforeEach((t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
-  tick = (ms) => t.mock.timers.tick(ms);
-});
+const { setTextAndWait } = require("./editor-fixtures");
 const assert = require("node:assert/strict");
 describe("Viewport tracking across editor windows", () => {
   // Analysis fixtures use a real grammar; None deliberately disables this package.
@@ -16,8 +12,7 @@ describe("Viewport tracking across editor windows", () => {
   beforeEach(async (t) => {
     globalThis.attachToDOM(lumine.workspace.getElement());
     editor = await lumine.workspace.open();
-    editor.setText("x\n".repeat(300));
-    tick(editor.getBuffer().stoppedChangingDelay + 1);
+    await setTextAndWait(editor, "x\n".repeat(300));
     t.mock.method(editor, "getFirstVisibleScreenRow", () => 0);
     t.mock.method(editor, "getLastVisibleScreenRow", () => 20);
     extra = await lumine.workspace.openEditorWindow({ show: false });
@@ -31,8 +26,12 @@ describe("Viewport tracking across editor windows", () => {
     element.emitter.emit("did-change-visibility", true);
   });
 
-  afterEach(async () => {
-    tracker.dispose();
+  afterEach(async (t) => {
+    try {
+      tracker.dispose();
+    } finally {
+      t.mock.timers.reset();
+    }
     await lumine.workspace.discardEditorWindows();
   });
 
@@ -77,7 +76,6 @@ describe("Viewport tracking across editor windows", () => {
     element.emitter.emit("did-change-visibility", true);
     const geometry = element.onDidChangeScrollGeometry.mock.calls.at(-1).arguments[0];
     const visibility = element.onDidChangeVisibility.mock.calls.at(-1).arguments[0];
-    // Keep the runner's clock in charge when the editor returns to this window.
     t.mock.method(window, "setTimeout");
     element.emitter.emit("did-change-scroll-top", 10);
     const retired = window.setTimeout.mock.calls.find(({ arguments: args }) => args[1] === 150);
@@ -86,6 +84,8 @@ describe("Viewport tracking across editor windows", () => {
       targetPane: extra.getEditorContainer().getActivePane(),
     });
     await lumine.workspace.movePaneItem(editor, { targetPane: originalPane });
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const tick = (ms) => t.mock.timers.tick(ms);
     element.emitter.emit("did-change-visibility", true);
     tick(200);
     editor.getLastVisibleScreenRow.mock.mockImplementation(() => 100);

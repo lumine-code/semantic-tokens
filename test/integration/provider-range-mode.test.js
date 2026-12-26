@@ -1,9 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
-let tick;
-beforeEach((t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
-  tick = (ms) => t.mock.timers.tick(ms);
-});
+const { setTextAndWait } = require("./editor-fixtures");
 const assert = require("node:assert/strict");
 describe("semantic provider range mode ownership", () => {
   // Analysis fixtures use a real grammar; None deliberately disables this package.
@@ -24,8 +20,7 @@ describe("semantic provider range mode ownership", () => {
   beforeEach(async () => {
     globalThis.attachToDOM(lumine.workspace.getElement());
     editor = await lumine.workspace.open();
-    editor.setText("word");
-    tick(editor.getBuffer().stoppedChangingDelay + 1);
+    await setTextAndWait(editor, "word");
     main = (await lumine.packages.activatePackage("semantic-tokens")).mainModule;
     providers = [];
   });

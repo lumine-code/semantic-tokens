@@ -1,9 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
-let tick;
-beforeEach((t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
-  tick = (ms) => t.mock.timers.tick(ms);
-});
+const { startEditClock } = require("./editor-fixtures");
 const assert = require("node:assert/strict");
 describe("semantic token viewport tracking", () => {
   // Analysis fixtures use a real grammar; None deliberately disables this package.
@@ -12,7 +8,7 @@ describe("semantic token viewport tracking", () => {
   });
 
   const ViewportTracker = require("../../lib/viewport-tracker");
-  let editor, element, tracker, requests;
+  let editor, element, tracker, requests, tick;
 
   function resize(viewportHeight = 600) {
     element.emitter.emit("did-change-scroll-geometry", { viewportHeight });
@@ -33,6 +29,7 @@ describe("semantic token viewport tracking", () => {
     workspaceElement.style.height = "400px";
     globalThis.attachToDOM(workspaceElement);
     editor = await lumine.workspace.open();
+    tick = startEditClock(t);
     editor.setText("x\n".repeat(2000));
     tick(editor.getBuffer().stoppedChangingDelay + 1);
     t.mock.method(editor, "getFirstVisibleScreenRow", () => 0);
@@ -49,8 +46,13 @@ describe("semantic token viewport tracking", () => {
     requests.length = 0;
   });
 
-  afterEach(() => {
-    tracker.dispose();
+  afterEach((t) => {
+    try {
+      tracker.dispose();
+    } finally {
+      tick = null;
+      t.mock.timers.reset();
+    }
     for (const open of lumine.workspace.getTextEditors()) open.destroy();
   });
 

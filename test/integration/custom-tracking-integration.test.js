@@ -1,9 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
-let tick;
-beforeEach((t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
-  tick = (ms) => t.mock.timers.tick(ms);
-});
+const { setTextAndWait } = require("./editor-fixtures");
 const assert = require("node:assert/strict");
 const path = require("path");
 const { CompositeDisposable } = require("lumine");
@@ -28,8 +24,7 @@ describe("semantic token range tracking integration", () => {
     element.style.height = "400px";
     globalThis.attachToDOM(element);
     editor = await lumine.workspace.open();
-    editor.setText("spri\nfunc\n");
-    tick(editor.getBuffer().stoppedChangingDelay + 1);
+    await setTextAndWait(editor, "spri\nfunc\n");
     disposables = new CompositeDisposable();
     const pack = await lumine.packages.activatePackage(packageRoot);
     mainModule = pack.mainModule;
@@ -77,8 +72,7 @@ describe("semantic token range tracking integration", () => {
   });
 
   it("keeps cached and visible ranges equal through splits and temporary deletion", async () => {
-    editor.setText("spri\nfunc\n" + "\n".repeat(6000));
-    tick(editor.getBuffer().stoppedChangingDelay + 1);
+    await setTextAndWait(editor, "spri\nfunc\n" + "\n".repeat(6000));
     const state = await classify([
       { row: 0, column: 0, length: 4, type: "enum" },
       { row: 1, column: 0, length: 4, type: "function" },

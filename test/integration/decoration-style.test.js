@@ -1,9 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
-let tick;
-beforeEach((t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
-  tick = (ms) => t.mock.timers.tick(ms);
-});
+const { setTextAndWait } = require("./editor-fixtures");
 const assert = require("node:assert/strict");
 const path = require("path");
 const { CompositeDisposable, Disposable } = require("lumine");
@@ -25,8 +21,7 @@ describe("semantic token decoration styles", () => {
     workspaceElement.style.height = "400px";
     globalThis.attachToDOM(workspaceElement);
     editor = await lumine.workspace.open();
-    editor.setText("oldFunction();");
-    tick(editor.getBuffer().stoppedChangingDelay + 1);
+    await setTextAndWait(editor, "oldFunction();");
 
     // Both decorations share one span, and packages of equal stylesheet
     // priority load in activation order. Reproduce linter activating first.
