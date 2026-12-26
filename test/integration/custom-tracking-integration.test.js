@@ -1,7 +1,14 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+let tick;
+beforeEach((t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  tick = (ms) => t.mock.timers.tick(ms);
+});
+const assert = require("node:assert/strict");
 const path = require("path");
 const { CompositeDisposable } = require("lumine");
 
-const packageRoot = path.join(__dirname, "..");
+const packageRoot = path.join(__dirname, "../..");
 
 async function microtasks() {
   for (let i = 0; i < 40; i++) await Promise.resolve();
@@ -19,10 +26,10 @@ describe("semantic token range tracking integration", () => {
     const element = lumine.workspace.getElement();
     element.style.width = "800px";
     element.style.height = "400px";
-    jasmine.attachToDOM(element);
+    globalThis.attachToDOM(element);
     editor = await lumine.workspace.open();
     editor.setText("spri\nfunc\n");
-    advanceClock(editor.getBuffer().stoppedChangingDelay + 1);
+    tick(editor.getBuffer().stoppedChangingDelay + 1);
     disposables = new CompositeDisposable();
     const pack = await lumine.packages.activatePackage(packageRoot);
     mainModule = pack.mainModule;
@@ -55,23 +62,23 @@ describe("semantic token range tracking integration", () => {
 
   it("uses ordinary markers with a package-owned layer policy", async () => {
     const state = await classify([{ row: 0, column: 0, length: 4, type: "enum" }]);
-    expect(typeof state.layer.getRangeTracker()).toBe("function");
+    assert.equal(typeof state.layer.getRangeTracker(), "function");
     const [marker] = state.markers;
-    expect(marker.getInvalidationStrategy()).toBe("never");
-    expect(marker.isExclusive()).toBe(true);
+    assert.equal(marker.getInvalidationStrategy(), "never");
+    assert.equal(marker.isExclusive(), true);
     editor.getBuffer().insert([0, 4], "_");
     await microtasks();
-    expect(state.markers).toEqual([marker]);
-    expect(marker.getBufferRange()).toEqual([
+    assert.deepEqual(state.markers, [marker]);
+    assert.deepEqual(marker.getBufferRange().serialize(), [
       [0, 0],
       [0, 5],
     ]);
-    expect(marker.isValid()).toBe(true);
+    assert.equal(marker.isValid(), true);
   });
 
   it("keeps cached and visible ranges equal through splits and temporary deletion", async () => {
     editor.setText("spri\nfunc\n" + "\n".repeat(6000));
-    advanceClock(editor.getBuffer().stoppedChangingDelay + 1);
+    tick(editor.getBuffer().stoppedChangingDelay + 1);
     const state = await classify([
       { row: 0, column: 0, length: 4, type: "enum" },
       { row: 1, column: 0, length: 4, type: "function" },
@@ -87,17 +94,18 @@ describe("semantic token range tracking integration", () => {
       buffer.insert([0, 2], "\n");
     });
     await microtasks();
-    expect(removed.isDestroyed()).toBe(true);
-    expect(state.markers).toEqual([first]);
-    expect(state.cachedTokens.map(({ row, column, length }) => [row, column, length])).toEqual([
-      [0, 0, 2],
-    ]);
-    expect(first.getBufferRange()).toEqual([
+    assert.equal(removed.isDestroyed(), true);
+    assert.deepEqual(state.markers, [first]);
+    assert.deepEqual(
+      state.cachedTokens.map(({ row, column, length }) => [row, column, length]),
+      [[0, 0, 2]],
+    );
+    assert.deepEqual(first.getBufferRange().serialize(), [
       [0, 0],
       [0, 2],
     ]);
-    expect(buffer.getTextInRange(first.getBufferRange())).toBe("sp");
-    expect(state.layerDecoration.overridePropertiesByMarker.size).toBe(1);
+    assert.equal(buffer.getTextInRange(first.getBufferRange()), "sp");
+    assert.equal(state.layerDecoration.overridePropertiesByMarker.size, 1);
   });
 
   it("releases the runtime callback and creates one for the current package generation", async () => {
@@ -106,17 +114,17 @@ describe("semantic token range tracking integration", () => {
     const previousTracker = previousLayer.getRangeTracker();
     const previousManager = manager;
     await lumine.packages.unloadPackage("semantic-tokens");
-    expect(previousLayer.isDestroyed()).toBe(true);
-    expect(previousLayer.getRangeTracker()).toBeNull();
-    expect(previousManager.states.size).toBe(0);
+    assert.equal(previousLayer.isDestroyed(), true);
+    assert.equal(previousLayer.getRangeTracker(), null);
+    assert.ok(previousManager.states.size === 0);
     const pack = await lumine.packages.activatePackage(packageRoot);
     mainModule = pack.mainModule;
     manager = mainModule.manager;
     const current = await classify([{ row: 0, column: 0, length: 4, type: "enum" }]);
-    expect(current.layer.getRangeTracker()).not.toBe(previousTracker);
+    assert.notEqual(current.layer.getRangeTracker(), previousTracker);
     editor.getBuffer().insert([0, 2], "\n");
     await microtasks();
-    expect(current.markers[0].getBufferRange()).toEqual([
+    assert.deepEqual(current.markers[0].getBufferRange().serialize(), [
       [0, 0],
       [0, 2],
     ]);

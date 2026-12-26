@@ -1,3 +1,10 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+let tick;
+beforeEach((t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  tick = (ms) => t.mock.timers.tick(ms);
+});
+const assert = require("node:assert/strict");
 describe("semantic provider range mode ownership", () => {
   // Analysis fixtures use a real grammar; None deliberately disables this package.
   beforeEach(async () => {
@@ -15,10 +22,10 @@ describe("semantic provider range mode ownership", () => {
     return lease;
   }
   beforeEach(async () => {
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     editor = await lumine.workspace.open();
     editor.setText("word");
-    advanceClock(editor.getBuffer().stoppedChangingDelay + 1);
+    tick(editor.getBuffer().stoppedChangingDelay + 1);
     main = (await lumine.packages.activatePackage("semantic-tokens")).mainModule;
     providers = [];
   });
@@ -27,7 +34,7 @@ describe("semantic provider range mode ownership", () => {
     await lumine.packages.deactivatePackage("semantic-tokens");
     editor.destroy();
   });
-  it("asks a new higher-priority full provider after a range provider classified the editor", async () => {
+  it("asks a new higher-priority full provider after a range provider classified the editor", async (t) => {
     const ranged = {
       priority: 1,
       semanticTokens: () => null,
@@ -35,26 +42,35 @@ describe("semantic provider range mode ownership", () => {
     };
     provide(ranged);
     await flush();
-    expect(main.manager.states.get(editor).provider).toBe(ranged);
+    assert.equal(main.manager.states.get(editor).provider, ranged);
     const full = {
       priority: 2,
-      semanticTokens: jasmine.createSpy("full").and.returnValue(tokens("keyword")),
+      semanticTokens: t.mock.fn(
+        ((value) => () => {
+          return value;
+        })(tokens("keyword")),
+      ),
     };
     provide(full);
     await flush();
-    expect(full.semanticTokens).toHaveBeenCalled();
-    expect(main.manager.states.get(editor).provider).toBe(full);
-    expect(
+    assert.ok(full.semanticTokens.mock.callCount() > 0);
+    assert.equal(main.manager.states.get(editor).provider, full);
+    assert.equal(
       editor
         .getElement()
         .querySelector(".line .semantic-tokens")
         ?.classList.contains("syntax--keyword"),
-    ).toBe(true);
+      true,
+    );
   });
-  it("uses a full-only fallback after the active range provider is withdrawn", async () => {
+  it("uses a full-only fallback after the active range provider is withdrawn", async (t) => {
     const full = {
       priority: 1,
-      semanticTokens: jasmine.createSpy("full").and.returnValue(tokens("keyword")),
+      semanticTokens: t.mock.fn(
+        ((value) => () => {
+          return value;
+        })(tokens("keyword")),
+      ),
     };
     const ranged = {
       priority: 2,
@@ -64,17 +80,18 @@ describe("semantic provider range mode ownership", () => {
     provide(full);
     const lease = provide(ranged);
     await flush();
-    expect(main.manager.states.get(editor).provider).toBe(ranged);
-    full.semanticTokens.calls.reset();
+    assert.equal(main.manager.states.get(editor).provider, ranged);
+    full.semanticTokens.mock.resetCalls();
     lease.dispose();
     await flush();
-    expect(full.semanticTokens).toHaveBeenCalled();
-    expect(main.manager.states.get(editor).provider).toBe(full);
-    expect(
+    assert.ok(full.semanticTokens.mock.callCount() > 0);
+    assert.equal(main.manager.states.get(editor).provider, full);
+    assert.equal(
       editor
         .getElement()
         .querySelector(".line .semantic-tokens")
         ?.classList.contains("syntax--keyword"),
-    ).toBe(true);
+      true,
+    );
   });
 });

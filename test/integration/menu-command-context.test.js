@@ -1,5 +1,7 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("node:path");
-const packageRoot = path.join(__dirname, "..");
+const packageRoot = path.join(__dirname, "../..");
 
 describe("semantic-tokens menu commands in captured presentation contexts", () => {
   // Analysis fixtures use a real grammar; None deliberately disables this package.
@@ -9,24 +11,28 @@ describe("semantic-tokens menu commands in captured presentation contexts", () =
 
   let first, second, firstPane, notebook, captured;
 
-  beforeEach(async () => {
-    jasmine.useRealClock();
+  beforeEach(async (t) => {
     for (const method of ["openExternal", "openPath", "showItemInFolder", "openApplication"])
-      if (!jasmine.isSpy(lumine.shell[method])) spyOn(lumine.shell, method).and.resolveTo();
-    if (!jasmine.isSpy(lumine.application.openWindow))
-      spyOn(lumine.application, "openWindow").and.resolveTo();
-    jasmine.attachToDOM(lumine.workspace.getElement());
+      if (!(typeof lumine.shell[method]?.mock?.callCount === "function"))
+        t.mock.method(lumine.shell, method, async () => {});
+    if (!(typeof lumine.application.openWindow?.mock?.callCount === "function"))
+      t.mock.method(lumine.application, "openWindow", async () => {});
+    globalThis.attachToDOM(lumine.workspace.getElement());
     first = await lumine.workspace.open();
     firstPane = lumine.workspace.paneForItem(first);
     second = lumine.workspace.buildTextEditor();
     await lumine.packages.activatePackage(packageRoot);
     const ScopeDescriptor = second.getRootScopeDescriptor().constructor;
-    spyOn(second, "getRootScopeDescriptor").and.returnValue(
-      new ScopeDescriptor({ scopes: ["source.menu-context"] }),
+    t.mock.method(
+      second,
+      "getRootScopeDescriptor",
+      ((value) => () => {
+        return value;
+      })(new ScopeDescriptor({ scopes: ["source.menu-context"] })),
     );
     lumine.config.set("semantic-tokens.enabled", true);
     lumine.config.set("semantic-tokens.enabled", true, { scopeSelector: ".source.menu-context" });
-    captured = spyOn(lumine.notifications, "addWarning").and.stub();
+    captured = t.mock.method(lumine.notifications, "addWarning", () => {});
   });
 
   afterEach(async () => {
@@ -45,13 +51,13 @@ describe("semantic-tokens menu commands in captured presentation contexts", () =
     firstPane.activateItem(first);
     const button = extra.getDocument().createElement("button");
     extra.getElement().appendChild(button);
-    expect(lumine.workspace.getActiveTextEditor()).toBe(first);
+    assert.equal(lumine.workspace.getActiveTextEditor(), first);
 
     await lumine.commands.dispatch(button, "semantic-tokens:toggle");
 
-    expect(lumine.config.get("semantic-tokens.enabled")).toBe(false);
-    expect(captured).toHaveBeenCalledTimes(1);
-    expect(captured.calls.argsFor(0)[0]).toContain("stay on for this language");
+    assert.equal(lumine.config.get("semantic-tokens.enabled"), false);
+    assert.equal(captured.mock.callCount(), 1);
+    assert.ok(captured.mock.calls[0].arguments[0].includes("stay on for this language"));
   });
 
   it("uses a captured notebook cell from a non-editor command target", async () => {
@@ -68,32 +74,36 @@ describe("semantic-tokens menu commands in captured presentation contexts", () =
     firstPane.activate();
     firstPane.activateItem(first);
     const context = lumine.workspace.resolveCommandContext(button);
-    expect(context.editor).toBeUndefined();
-    expect(context.embeddedEditor).toBe(second);
-    expect(lumine.workspace.getActiveTextEditor()).toBe(first);
+    assert.equal(context.editor, undefined);
+    assert.equal(context.embeddedEditor, second);
+    assert.equal(lumine.workspace.getActiveTextEditor(), first);
 
     await lumine.commands.dispatch(button, "semantic-tokens:toggle");
 
-    expect(lumine.config.get("semantic-tokens.enabled")).toBe(false);
-    expect(captured).toHaveBeenCalledTimes(1);
-    expect(captured.calls.argsFor(0)[0]).toContain("stay on for this language");
+    assert.equal(lumine.config.get("semantic-tokens.enabled"), false);
+    assert.equal(captured.mock.callCount(), 1);
+    assert.ok(captured.mock.calls[0].arguments[0].includes("stay on for this language"));
   });
 
-  it("does not select a shared main editor when the invoking presentation has no document", async () => {
+  it("does not select a shared main editor when the invoking presentation has no document", async (t) => {
     const extra = await lumine.workspace.openEditorWindow({ show: false });
     firstPane.activate();
     firstPane.activateItem(first);
     const button = extra.getDocument().createElement("button");
     extra.getElement().appendChild(button);
-    expect(lumine.workspace.getActiveTextEditor()).toBe(first);
+    assert.equal(lumine.workspace.getActiveTextEditor(), first);
     const ScopeDescriptor = first.getRootScopeDescriptor().constructor;
-    spyOn(first, "getRootScopeDescriptor").and.returnValue(
-      new ScopeDescriptor({ scopes: ["source.main-context"] }),
+    t.mock.method(
+      first,
+      "getRootScopeDescriptor",
+      ((value) => () => {
+        return value;
+      })(new ScopeDescriptor({ scopes: ["source.main-context"] })),
     );
     lumine.config.set("semantic-tokens.enabled", true, { scopeSelector: ".source.main-context" });
 
     await lumine.commands.dispatch(button, "semantic-tokens:toggle");
 
-    expect(captured).not.toHaveBeenCalled();
+    assert.equal(captured.mock.callCount(), 0);
   });
 });

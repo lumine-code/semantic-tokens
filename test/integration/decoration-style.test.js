@@ -1,7 +1,14 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+let tick;
+beforeEach((t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  tick = (ms) => t.mock.timers.tick(ms);
+});
+const assert = require("node:assert/strict");
 const path = require("path");
 const { CompositeDisposable, Disposable } = require("lumine");
 
-const packageRoot = path.join(__dirname, "..");
+const packageRoot = path.join(__dirname, "../..");
 
 describe("semantic token decoration styles", () => {
   // Analysis fixtures use a real grammar; None deliberately disables this package.
@@ -16,10 +23,10 @@ describe("semantic token decoration styles", () => {
     const workspaceElement = lumine.workspace.getElement();
     workspaceElement.style.width = "800px";
     workspaceElement.style.height = "400px";
-    jasmine.attachToDOM(workspaceElement);
+    globalThis.attachToDOM(workspaceElement);
     editor = await lumine.workspace.open();
     editor.setText("oldFunction();");
-    advanceClock(editor.getBuffer().stoppedChangingDelay + 1);
+    tick(editor.getBuffer().stoppedChangingDelay + 1);
 
     // Both decorations share one span, and packages of equal stylesheet
     // priority load in activation order. Reproduce linter activating first.
@@ -59,11 +66,11 @@ describe("semantic token decoration styles", () => {
     for (let i = 0; i < 40; i++) await Promise.resolve();
 
     const span = editor.getElement().querySelector(".line .semantic-tokens-strike");
-    expect(span).not.toBeNull();
-    expect(span.classList.contains("linter-text")).toBe(true);
+    assert.notEqual(span, null);
+    assert.equal(span.classList.contains("linter-text"), true);
     const style = getComputedStyle(span);
-    expect(style.textDecorationLine).toBe("underline");
-    expect(style.textDecorationStyle).toBe("dashed");
-    expect(style.backgroundImage).toContain("linear-gradient");
+    assert.equal(style.textDecorationLine, "underline");
+    assert.equal(style.textDecorationStyle, "dashed");
+    assert.ok(style.backgroundImage.includes("linear-gradient"));
   });
 });

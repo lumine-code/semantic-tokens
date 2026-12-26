@@ -1,5 +1,7 @@
-const TokenStore = require("../lib/token-store");
-const { updateTokenRanges, updateTokenMarkerRanges } = require("../lib/token-range-tracking");
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
+const TokenStore = require("../../lib/token-store");
+const { updateTokenRanges, updateTokenMarkerRanges } = require("../../lib/token-range-tracking");
 
 const token = (row, column, length = 4, type = "enum") => ({ row, column, length, type });
 const geometry = (tokens) => tokens.map(({ row, column, length }) => [row, column, length]);
@@ -9,17 +11,17 @@ describe("indexed semantic token cache", () => {
   it("queries distant columns without scanning a dense row and retains overlapping tokens", () => {
     const tokens = Array.from({ length: 100000 }, (_, i) => token(0, i * 5));
     const store = new TokenStore(tokens, { measure: true });
-    expect(geometry(store.tokensInRange([0, 400002], [0, 400017]))).toEqual([
+    assert.deepEqual(geometry(store.tokensInRange([0, 400002], [0, 400017])), [
       [0, 400000, 4],
       [0, 400005, 4],
       [0, 400010, 4],
       [0, 400015, 4],
     ]);
-    expect(store.lastQueryMetrics.visited).toBeLessThan(100);
+    assert.ok(store.lastQueryMetrics.visited < 100);
     const overlapping = new TokenStore([token(0, 0, 100), token(0, 10, 5), token(0, 20, 5)]);
-    expect(geometry(overlapping.tokensInRange([0, 50], [0, 60]))).toEqual([[0, 0, 100]]);
-    expect(overlapping.tokensInRange([0, 100], [1, 0])).toEqual([]);
-    expect(overlapping.tokensInRange([0, 50], [0, 50])).toEqual([]);
+    assert.deepEqual(geometry(overlapping.tokensInRange([0, 50], [0, 60])), [[0, 0, 100]]);
+    assert.deepEqual(overlapping.tokensInRange([0, 100], [1, 0]), []);
+    assert.deepEqual(overlapping.tokensInRange([0, 50], [0, 50]), []);
   });
 
   it("keeps interval bounds correct across lazy row and column shifts", () => {
@@ -42,7 +44,8 @@ describe("indexed semantic token cache", () => {
       const all = store.values();
       for (let row = 0; row < 25; row++)
         for (let column = 0; column < 250; column += 13) {
-          expect(geometry(store.tokensInRange([row, column], [row, column + 17]))).toEqual(
+          assert.deepEqual(
+            geometry(store.tokensInRange([row, column], [row, column + 17])),
             geometry(
               all.filter(
                 (t) => t.row === row && t.column < column + 17 && t.column + t.length > column,
@@ -75,9 +78,9 @@ describe("indexed semantic token cache", () => {
     };
     try {
       const result = store.applyChange(change);
-      expect(geometry(store.values())).toEqual([[3, 3, 4]]);
-      expect(result.removed.length).toBe(1);
-      expect(
+      assert.deepEqual(geometry(store.values()), [[3, 3, 4]]);
+      assert.equal(result.removed.length, 1);
+      assert.deepEqual(
         updateTokenMarkerRanges(
           [
             {
@@ -90,7 +93,8 @@ describe("indexed semantic token cache", () => {
           ],
           change,
         ),
-      ).toEqual([{ id: 1, range: null }]);
+        [{ id: 1, range: null }],
+      );
     } finally {
       buffer.destroy();
     }
@@ -112,7 +116,7 @@ describe("indexed semantic token cache", () => {
           throw new Error("must use bounded source");
         },
       });
-      expect(geometry(store.values())).toEqual([
+      assert.deepEqual(geometry(store.values()), [
         [0, 0, 8],
         [2, 3, 4],
       ]);
@@ -121,38 +125,41 @@ describe("indexed semantic token cache", () => {
     }
   });
 
-  it("compares fresh classifications against translated records without flattening", async () => {
+  it("compares fresh classifications against translated records without flattening", async (testContext) => {
     const store = new TokenStore([token(1, 2), { ...token(3, 0), modifiers: ["readonly"] }]);
     store.applyChange(insertion([0, 0], "\n"));
-    spyOn(store, "values").and.callThrough();
+    testContext.mock.method(store, "values");
     const current = [token(2, 2), { ...token(4, 0), modifiers: ["readonly"] }];
-    expect(await store.matchesAsync(current, () => true)).toBeTrue();
-    expect(store.matches(current.toReversed())).toBeFalse();
-    expect(store.matches([...current, token(5, 0)])).toBeFalse();
-    expect(store.matches(current.slice(0, 1))).toBeFalse();
-    expect(store.matches([token(2, 2), { ...token(4, 0), modifiers: ["deprecated"] }])).toBeFalse();
-    expect(store.values).not.toHaveBeenCalled();
-    expect(await store.matchesAsync(current, () => false)).toBeNull();
+    assert.equal(await store.matchesAsync(current, () => true), true);
+    assert.equal(store.matches(current.toReversed()), false);
+    assert.equal(store.matches([...current, token(5, 0)]), false);
+    assert.equal(store.matches(current.slice(0, 1)), false);
+    assert.equal(
+      store.matches([token(2, 2), { ...token(4, 0), modifiers: ["deprecated"] }]),
+      false,
+    );
+    assert.equal(store.values.mock.callCount(), 0);
+    assert.equal(await store.matchesAsync(current, () => false), null);
   });
 
   it("owns modifier lists so provider mutation cannot hide a classification change", () => {
     const input = { ...token(0, 0), modifiers: ["readonly"] };
     const store = new TokenStore([input]);
     input.modifiers[0] = "deprecated";
-    expect(store.matches([input])).toBeFalse();
-    expect(store.values()[0].modifiers).toEqual(["readonly"]);
+    assert.equal(store.matches([input]), false);
+    assert.deepEqual(store.values()[0].modifiers, ["readonly"]);
   });
   it("owns sorted provider records without retaining provider markers", () => {
     const input = [token(2, 4), { ...token(0, 4), marker: {} }, token(1, 1, 0)];
     const store = new TokenStore(input);
-    expect(geometry(store.values())).toEqual([
+    assert.deepEqual(geometry(store.values()), [
       [0, 4, 4],
       [2, 4, 4],
     ]);
-    expect(store.values()[0]).not.toBe(input[1]);
-    expect(store.values()[0].marker).toBeNull();
-    expect(input[1].marker).not.toBeNull();
-    expect(store.length).toBe(2);
+    assert.notEqual(store.values()[0], input[1]);
+    assert.equal(store.values()[0].marker, null);
+    assert.notEqual(input[1].marker, null);
+    assert.equal(store.length, 2);
   });
 
   it("keeps record identities and renderer metadata through lazy row shifts", () => {
@@ -161,22 +168,22 @@ describe("indexed semantic token cache", () => {
     const record = store.values()[0];
     const marker = (record.marker = {});
     store.applyChange(insertion([0, 0], "\n\n"));
-    expect(store.tokensInRows(22, 22)[0]).toBe(record);
-    expect(record.marker).toBe(marker);
-    expect(record.modifiers).toEqual(modifiers);
-    expect(record.modifiers).not.toBe(modifiers);
-    expect(record.row).toBe(22);
+    assert.equal(store.tokensInRows(22, 22)[0], record);
+    assert.equal(record.marker, marker);
+    assert.deepEqual(record.modifiers, modifiers);
+    assert.notEqual(record.modifiers, modifiers);
+    assert.equal(record.row, 22);
   });
 
   it("handles Unicode boundary fragments, internal splits and complete removal", () => {
     const store = new TokenStore([token(0, 4), token(1, 4)]);
     store.applyChange(insertion([0, 8], "_ż𐐀 other"));
-    expect(geometry(store.values())).toEqual([
+    assert.deepEqual(geometry(store.values()), [
       [0, 4, 8],
       [1, 4, 4],
     ]);
     store.applyChange(insertion([0, 6], "a\nb"));
-    expect(geometry(store.values())).toEqual([
+    assert.deepEqual(geometry(store.values()), [
       [0, 4, 2],
       [2, 4, 4],
     ]);
@@ -188,8 +195,8 @@ describe("indexed semantic token cache", () => {
       ],
       newText: "other",
     });
-    expect(removed).toEqual([record]);
-    expect(geometry(store.values())).toEqual([[0, 4, 2]]);
+    assert.deepEqual(removed, [record]);
+    assert.deepEqual(geometry(store.values()), [[0, 4, 2]]);
   });
 
   it("resolves adjacency after deleting a newline before inserting an identifier", () => {
@@ -201,7 +208,7 @@ describe("indexed semantic token cache", () => {
       ],
       newText: "_ż",
     });
-    expect(geometry(store.values())).toEqual([
+    assert.deepEqual(geometry(store.values()), [
       [0, 2, 5],
       [0, 7, 4],
     ]);
@@ -218,7 +225,7 @@ describe("indexed semantic token cache", () => {
       ],
       newText: "",
     });
-    expect(geometry(store.values())).toEqual([
+    assert.deepEqual(geometry(store.values()), [
       [2, 4, 2],
       [3, 4, 4],
     ]);
@@ -253,14 +260,15 @@ describe("indexed semantic token cache", () => {
       store.applyChange(change);
       // Leave most of the tree's pending offsets lazy between edits.
       const row = random(210);
-      expect(store.tokensInRows(row, row + 3).map(({ type }) => type)).toEqual(
+      assert.deepEqual(
+        store.tokensInRows(row, row + 3).map(({ type }) => type),
         expected
           .filter((record) => record.row >= row && record.row <= row + 3)
           .map(({ type }) => type),
       );
-      if (index % 31 === 0) expect(geometry(store.values())).toEqual(geometry(expected));
+      if (index % 31 === 0) assert.deepEqual(geometry(store.values()), geometry(expected));
     }
-    expect(geometry(store.values())).toEqual(geometry(expected));
+    assert.deepEqual(geometry(store.values()), geometry(expected));
   });
 
   it("bounds edit and viewport work by tree paths rather than whole-document size", () => {
@@ -271,20 +279,20 @@ describe("indexed semantic token cache", () => {
     );
     for (const row of [0, count / 2, count - 1]) {
       store.applyChange(insertion([row, 6], "x"));
-      expect(store.lastEditMetrics.affected).toBe(1);
-      expect(store.lastEditMetrics.visited).toBeLessThan(250);
+      assert.equal(store.lastEditMetrics.affected, 1);
+      assert.ok(store.lastEditMetrics.visited < 250);
     }
     store.applyChange(insertion([0, 0], "\n"));
-    expect(store.lastEditMetrics.affected).toBe(0);
-    expect(store.lastEditMetrics.visited).toBeLessThan(250);
-    expect(store.tokensInRows(50000, 50039).length).toBe(40);
-    expect(store.lastQueryMetrics.visited).toBeLessThan(100);
+    assert.ok(store.lastEditMetrics.affected === 0);
+    assert.ok(store.lastEditMetrics.visited < 250);
+    assert.equal(store.tokensInRows(50000, 50039).length, 40);
+    assert.ok(store.lastQueryMetrics.visited < 100);
   });
 });
 
 describe("semantic token marker policy", () => {
   it("does not resurrect empty or multiline marker ranges", () => {
-    expect(
+    assert.deepEqual(
       updateTokenMarkerRanges(
         [
           {
@@ -304,10 +312,11 @@ describe("semantic token marker policy", () => {
         ],
         insertion([0, 4], "x"),
       ),
-    ).toEqual([
-      { id: 1, range: null },
-      { id: 2, range: null },
-    ]);
+      [
+        { id: 1, range: null },
+        { id: 2, range: null },
+      ],
+    );
   });
 
   it("returns explicit removals and preserves marker ids", () => {
@@ -327,7 +336,7 @@ describe("semantic token marker policy", () => {
         ],
       },
     ];
-    expect(
+    assert.deepEqual(
       updateTokenMarkerRanges(entries, {
         oldRange: [
           [0, 4],
@@ -335,32 +344,34 @@ describe("semantic token marker policy", () => {
         ],
         newText: "",
       }),
-    ).toEqual([
-      { id: 1, range: null },
-      {
-        id: 2,
-        range: [
-          [0, 4],
-          [0, 8],
-        ],
-      },
-    ]);
+      [
+        { id: 1, range: null },
+        {
+          id: 2,
+          range: [
+            [0, 4],
+            [0, 8],
+          ],
+        },
+      ],
+    );
   });
 
   it("supports core Range-shaped callback entries", () => {
-    expect(
+    assert.deepEqual(
       updateTokenMarkerRanges(
         [{ id: "enum", range: { start: { row: 0, column: 4 }, end: { row: 0, column: 8 } } }],
         insertion([0, 6], "\n"),
       ),
-    ).toEqual([
-      {
-        id: "enum",
-        range: [
-          [0, 4],
-          [0, 6],
-        ],
-      },
-    ]);
+      [
+        {
+          id: "enum",
+          range: [
+            [0, 4],
+            [0, 6],
+          ],
+        },
+      ],
+    );
   });
 });
