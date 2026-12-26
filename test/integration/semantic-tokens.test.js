@@ -85,11 +85,7 @@ describe("semantic-tokens", () => {
 
   it("clears tokens and suspends providers for None until a grammar is selected", async (t) => {
     const grammar = editor.getGrammar();
-    const semanticTokens = t.mock.fn(
-      ((value) => () => {
-        return value;
-      })([token(0, 0, 5, "keyword")]),
-    );
+    const semanticTokens = t.mock.fn(globalThis.mockResult.value([token(0, 0, 5, "keyword")]));
     addProvider({ semanticTokens });
     await microtasks();
     assert.equal(spans().length, 1);
@@ -649,11 +645,7 @@ describe("semantic-tokens", () => {
     it("does not ask a fallback provider after its pending range request was superseded", async (t) => {
       let resolveRange;
       const rangeAnswer = new Promise((resolve) => (resolveRange = resolve));
-      const fallback = t.mock.fn(
-        ((value) => () => {
-          return value;
-        })([]),
-      );
+      const fallback = t.mock.fn(globalThis.mockResult.value([]));
       addProvider({
         priority: 2,
         semanticTokens: () => null,
@@ -692,27 +684,15 @@ describe("semantic-tokens", () => {
       const lastRow = t.mock.method(editor, "getLastVisibleScreenRow", () => 120);
       const element = editor.getElement();
       return (first, last) => {
-        firstRow.mock.mockImplementation(
-          ((value) => () => {
-            return value;
-          })(first),
-        );
-        lastRow.mock.mockImplementation(
-          ((value) => () => {
-            return value;
-          })(last),
-        );
+        firstRow.mock.mockImplementation(globalThis.mockResult.value(first));
+        lastRow.mock.mockImplementation(globalThis.mockResult.value(last));
         element.emitter.emit("did-change-scroll-geometry", { viewportHeight: 400 });
       };
     }
 
     it("reuses prefetched rows on small scrolls and refreshes them on provider invalidation", async (t) => {
       const moveViewport = setUpRangeViewport(t);
-      const rangeFetch = t.mock.fn(
-        ((value) => () => {
-          return value;
-        })([]),
-      );
+      const rangeFetch = t.mock.fn(globalThis.mockResult.value([]));
       const provider = addProvider({
         semanticTokens: () => null,
         semanticTokensInRange: rangeFetch,
@@ -795,11 +775,7 @@ describe("semantic-tokens", () => {
 
     it("retries a failed range on the next settled layout event at the same viewport", async (t) => {
       const moveViewport = setUpRangeViewport(t);
-      const rangeFetch = t.mock.fn(
-        ((value) => () => {
-          return value;
-        })([token(100, 0, 1, "string")]),
-      );
+      const rangeFetch = t.mock.fn(globalThis.mockResult.value([token(100, 0, 1, "string")]));
       addProvider({ semanticTokens: () => null, semanticTokensInRange: rangeFetch });
       await microtasks();
 
@@ -816,9 +792,7 @@ describe("semantic-tokens", () => {
       );
 
       rangeFetch.mock.mockImplementation(
-        ((value) => () => {
-          return value;
-        })([token(200, 0, 1, "enumMember")]),
+        globalThis.mockResult.value([token(200, 0, 1, "enumMember")]),
       );
       moveViewport(200, 220);
       tick(150);
@@ -871,11 +845,7 @@ describe("semantic-tokens", () => {
       editor.setText("x\n".repeat(20001));
       tick(editor.getBuffer().stoppedChangingDelay + 1);
       let fullCalls = 0;
-      const rangeFetch = t.mock.fn(
-        ((value) => () => {
-          return value;
-        })([]),
-      );
+      const rangeFetch = t.mock.fn(globalThis.mockResult.value([]));
       // Providers may return tokens in any order. The rows are real buffer
       // positions, so bounded rendering cannot hide behind overlapping tokens.
       const huge = Array.from({ length: 20001 }, (_, row) => token(row, 0, 1, "variable"));
@@ -928,11 +898,7 @@ describe("semantic-tokens", () => {
       editor.setText("x\n".repeat(6000));
       tick(editor.getBuffer().stoppedChangingDelay + 1);
       let fullCalls = 0;
-      const rangeFetch = t.mock.fn(
-        ((value) => () => {
-          return value;
-        })([]),
-      );
+      const rangeFetch = t.mock.fn(globalThis.mockResult.value([]));
       addProvider({
         semanticTokens: () => {
           fullCalls++;
@@ -995,9 +961,7 @@ describe("semantic-tokens", () => {
       tick(editor.getBuffer().stoppedChangingDelay + 1);
       let resolve;
       const fullFetch = t.mock.fn(
-        ((value) => () => {
-          return value;
-        })([token(0, 0, 1, "keyword"), token(2000, 0, 1, "variable")]),
+        globalThis.mockResult.value([token(0, 0, 1, "keyword"), token(2000, 0, 1, "variable")]),
       );
       const provider = addProvider({ semanticTokens: fullFetch });
       await microtasks();
@@ -1194,11 +1158,7 @@ describe("semantic-tokens", () => {
         if (fail) return Promise.reject(new Error("reindexing"));
         return [token(0, 0, 1, "keyword"), token(2000, 0, 1, "variable")];
       });
-      const rangeFetch = t.mock.fn(
-        ((value) => () => {
-          return value;
-        })([]),
-      );
+      const rangeFetch = t.mock.fn(globalThis.mockResult.value([]));
       const provider = addProvider({
         semanticTokens: fullFetch,
         semanticTokensInRange: rangeFetch,
@@ -1295,11 +1255,7 @@ describe("semantic-tokens", () => {
     it("requests a range only once after the buffer stops changing", async (t) => {
       editor.setText("x\n".repeat(6000));
       tick(editor.getBuffer().stoppedChangingDelay + 1);
-      const rangeFetch = t.mock.fn(
-        ((value) => () => {
-          return value;
-        })([]),
-      );
+      const rangeFetch = t.mock.fn(globalThis.mockResult.value([]));
       addProvider({ semanticTokens: () => null, semanticTokensInRange: rangeFetch });
       await microtasks();
       rangeFetch.mock.resetCalls();

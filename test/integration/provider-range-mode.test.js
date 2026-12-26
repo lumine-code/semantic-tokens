@@ -45,11 +45,7 @@ describe("semantic provider range mode ownership", () => {
     assert.equal(main.manager.states.get(editor).provider, ranged);
     const full = {
       priority: 2,
-      semanticTokens: t.mock.fn(
-        ((value) => () => {
-          return value;
-        })(tokens("keyword")),
-      ),
+      semanticTokens: t.mock.fn(globalThis.mockResult.value(tokens("keyword"))),
     };
     provide(full);
     await flush();
@@ -66,11 +62,7 @@ describe("semantic provider range mode ownership", () => {
   it("uses a full-only fallback after the active range provider is withdrawn", async (t) => {
     const full = {
       priority: 1,
-      semanticTokens: t.mock.fn(
-        ((value) => () => {
-          return value;
-        })(tokens("keyword")),
-      ),
+      semanticTokens: t.mock.fn(globalThis.mockResult.value(tokens("keyword"))),
     };
     const ranged = {
       priority: 2,

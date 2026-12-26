@@ -48,11 +48,7 @@ describe("semantic token manager performance boundaries", () => {
     editor.setText(source);
     tick(editor.getBuffer().stoppedChangingDelay + 1);
     const emitter = new Emitter();
-    const fullFetch = testContext.mock.fn(
-      ((value) => () => {
-        return value;
-      })(tokens),
-    );
+    const fullFetch = testContext.mock.fn(globalThis.mockResult.value(tokens));
     disposables.add(
       mainModule.consumeSemanticTokens({
         grammarScopes: [editor.getGrammar().scopeName],
@@ -136,20 +132,14 @@ describe("semantic token manager performance boundaries", () => {
     const markers = [...state.markerTokens.keys()];
     editor.getBuffer().insert([0, 0], "\n");
     await microtasks();
-    fullFetch.mock.mockImplementation(
-      ((value) => () => {
-        return value;
-      })([token(1), token(2)]),
-    );
+    fullFetch.mock.mockImplementation(globalThis.mockResult.value([token(1), token(2)]));
     const build = testContext.mock.method(manager, "buildMarkers");
     await manager.fetch(state);
     assert.equal(state.tokens, store);
     assert.deepEqual([...state.markerTokens.keys()], markers);
     assert.equal(build.mock.callCount(), 0);
     fullFetch.mock.mockImplementation(
-      ((value) => () => {
-        return value;
-      })([{ ...token(1), type: "variable" }, token(2)]),
+      globalThis.mockResult.value([{ ...token(1), type: "variable" }, token(2)]),
     );
     await manager.fetch(state);
     assert.notEqual(state.tokens, store);
@@ -215,9 +205,7 @@ describe("semantic token manager performance boundaries", () => {
     testContext.mock.method(
       store,
       "matchesAsync",
-      ((value) => () => {
-        return value;
-      })(
+      globalThis.mockResult.value(
         new Promise((resolve) => {
           finish = resolve;
         }),
@@ -242,9 +230,7 @@ describe("semantic token manager performance boundaries", () => {
     const oldStore = state.tokens;
     testContext.mock.method(oldStore, "orderedTokens");
     fullFetch.mock.mockImplementation(
-      ((value) => () => {
-        return value;
-      })([{ ...tokens[0], type: "class" }, ...tokens.slice(1)]),
+      globalThis.mockResult.value([{ ...tokens[0], type: "class" }, ...tokens.slice(1)]),
     );
     await manager.fetch(state);
     assert.equal(oldStore.orderedTokens.mock.callCount(), 0);

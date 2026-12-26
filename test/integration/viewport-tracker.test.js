@@ -107,16 +107,8 @@ describe("semantic token viewport tracking", () => {
     const changed = t.mock.fn();
     tracker.onDidChangeViewport(changed);
     element.emitter.emit("did-change-visibility", false);
-    editor.getFirstVisibleScreenRow.mock.mockImplementation(
-      ((value) => () => {
-        return value;
-      })(NaN),
-    );
-    editor.getLastVisibleScreenRow.mock.mockImplementation(
-      ((value) => () => {
-        return value;
-      })(NaN),
-    );
+    editor.getFirstVisibleScreenRow.mock.mockImplementation(globalThis.mockResult.value(NaN));
+    editor.getLastVisibleScreenRow.mock.mockImplementation(globalThis.mockResult.value(NaN));
     assert.deepEqual(tracker.rangeForEditor(editor), [0, 0]);
     assert.deepEqual(tracker.rangeForEditor(editor, 50), [0, 50]);
 

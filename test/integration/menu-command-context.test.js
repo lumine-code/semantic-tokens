@@ -26,9 +26,7 @@ describe("semantic-tokens menu commands in captured presentation contexts", () =
     t.mock.method(
       second,
       "getRootScopeDescriptor",
-      ((value) => () => {
-        return value;
-      })(new ScopeDescriptor({ scopes: ["source.menu-context"] })),
+      globalThis.mockResult.value(new ScopeDescriptor({ scopes: ["source.menu-context"] })),
     );
     lumine.config.set("semantic-tokens.enabled", true);
     lumine.config.set("semantic-tokens.enabled", true, { scopeSelector: ".source.menu-context" });
@@ -96,9 +94,7 @@ describe("semantic-tokens menu commands in captured presentation contexts", () =
     t.mock.method(
       first,
       "getRootScopeDescriptor",
-      ((value) => () => {
-        return value;
-      })(new ScopeDescriptor({ scopes: ["source.main-context"] })),
+      globalThis.mockResult.value(new ScopeDescriptor({ scopes: ["source.main-context"] })),
     );
     lumine.config.set("semantic-tokens.enabled", true, { scopeSelector: ".source.main-context" });
 
