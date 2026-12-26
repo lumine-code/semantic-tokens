@@ -37,17 +37,11 @@ describe("semantic-tokens provider ownership", () => {
     assert.deepEqual(registry.getAllProvidersForEditor(editor), [provider]);
     assert.equal(provider.onDidInvalidate.mock.callCount(), 1);
     emitter.emit("invalidate", { editor });
-    assert.deepEqual(
-      invalidate.mock.calls.map((call) => call.arguments),
-      [[{ provider, editor }]],
-    );
+    assert.deepEqual(globalThis.callArgs(invalidate), [[{ provider, editor }]]);
     first.dispose();
     invalidate.mock.resetCalls();
     emitter.emit("invalidate");
-    assert.deepEqual(
-      invalidate.mock.calls.map((call) => call.arguments),
-      [[{ provider, editor: null }]],
-    );
+    assert.deepEqual(globalThis.callArgs(invalidate), [[{ provider, editor: null }]]);
     second.dispose();
     invalidate.mock.resetCalls();
     emitter.emit("invalidate");
@@ -64,16 +58,13 @@ describe("semantic-tokens provider ownership", () => {
     const invalidate = t.mock.fn();
     disposables.add(registry.onDidInvalidate(invalidate));
     emitter.emit("invalidate");
-    assert.deepEqual(
-      invalidate.mock.calls.map((call) => call.arguments),
-      [[{ provider, editor: null }]],
-    );
+    assert.deepEqual(globalThis.callArgs(invalidate), [[{ provider, editor: null }]]);
   });
 
   it("releases every duplicate lease's listener when the registry is disposed", () => {
     disposables.add(registry.addProvider(provider), registry.addProvider(provider));
     registry.dispose();
-    assert.ok(emitter.listenerCountForEventName("invalidate") === 0);
+    assert.equal(emitter.listenerCountForEventName("invalidate"), 0);
   });
 
   it("disposes a subscription returned after the registry retires reentrantly", (t) => {

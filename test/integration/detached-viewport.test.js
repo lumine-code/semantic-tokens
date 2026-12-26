@@ -5,7 +5,6 @@ beforeEach((t) => {
   tick = (ms) => t.mock.timers.tick(ms);
 });
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 describe("Viewport tracking across editor windows", () => {
   // Analysis fixtures use a real grammar; None deliberately disables this package.
   beforeEach(async () => {
@@ -65,12 +64,7 @@ describe("Viewport tracking across editor windows", () => {
     await lumine.workspace.movePaneItem(editor, {
       targetPane: extra.getEditorContainer().getActivePane(),
     });
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        clearTimer.mock.calls,
-        [timer.result],
-      ),
-    );
+    globalThis.assertCalledWith(clearTimer, timer.result);
     editor.getLastVisibleScreenRow.mock.mockImplementation(() => 100);
     const stale = t.mock.fn();
     tracker.onDidBecomeStale(stale);

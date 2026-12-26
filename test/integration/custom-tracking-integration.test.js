@@ -116,7 +116,7 @@ describe("semantic token range tracking integration", () => {
     await lumine.packages.unloadPackage("semantic-tokens");
     assert.equal(previousLayer.isDestroyed(), true);
     assert.equal(previousLayer.getRangeTracker(), null);
-    assert.ok(previousManager.states.size === 0);
+    assert.equal(previousManager.states.size, 0);
     const pack = await lumine.packages.activatePackage(packageRoot);
     mainModule = pack.mainModule;
     manager = mainModule.manager;

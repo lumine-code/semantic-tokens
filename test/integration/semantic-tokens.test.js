@@ -118,8 +118,8 @@ describe("semantic-tokens", () => {
       },
     });
     await microtasks();
-    assert.ok(calls.length === 0);
-    assert.ok(spans().length === 0);
+    assert.equal(calls.length, 0);
+    assert.equal(spans().length, 0);
   });
 
   it("decorates each token with the scope classes a grammar would use", async () => {
@@ -181,7 +181,7 @@ describe("semantic-tokens", () => {
     editor.setText("let value = 1;");
     resolve([token(0, 0, 5, "keyword")]);
     await microtasks();
-    assert.ok(spans().length === 0);
+    assert.equal(spans().length, 0);
   });
 
   describe("editing around a semantic token", () => {
@@ -315,7 +315,7 @@ describe("semantic-tokens", () => {
       ]);
       resolve([]);
       await microtasks();
-      assert.ok(stateFor().markers.length === 0);
+      assert.equal(stateFor().markers.length, 0);
     });
 
     for (const fragment of ["_", "$", "ż", "𐐀", "Ab_ż9"]) {
@@ -379,7 +379,7 @@ describe("semantic-tokens", () => {
       ]);
       requests[0]([]);
       await microtasks();
-      assert.ok(spans().length === 0);
+      assert.equal(spans().length, 0);
     });
 
     it("keeps only the prefix when Enter splits a token while refreshing", async () => {
@@ -399,7 +399,7 @@ describe("semantic-tokens", () => {
       ]);
       requests[0]([]);
       await microtasks();
-      assert.ok(spans().length === 0);
+      assert.equal(spans().length, 0);
     });
 
     for (const replacement of ["", "other"]) {
@@ -415,12 +415,12 @@ describe("semantic-tokens", () => {
         );
         await microtasks();
         assert.equal(marker.isDestroyed(), true);
-        assert.ok(spans().length === 0);
-        assert.ok(stateFor().markers.length === 0);
-        assert.ok(stateFor().layer.getMarkerCount() === 0);
-        assert.ok(stateFor().layerDecoration.overridePropertiesByMarker.size === 0);
+        assert.equal(spans().length, 0);
+        assert.equal(stateFor().markers.length, 0);
+        assert.equal(stateFor().layer.getMarkerCount(), 0);
+        assert.equal(stateFor().layerDecoration.overridePropertiesByMarker.size, 0);
         await startRefresh();
-        assert.ok(spans().length === 0);
+        assert.equal(spans().length, 0);
         requests[0](replacement ? [token(0, 0, replacement.length, "variable")] : []);
         await microtasks();
         assert.deepEqual(
@@ -466,7 +466,7 @@ describe("semantic-tokens", () => {
       expectSeparateTokens();
       requests[0]([]);
       await microtasks();
-      assert.ok(spans().length === 0);
+      assert.equal(spans().length, 0);
     });
 
     it("keeps rapid edits colored and ignores superseded answers until the latest refresh", async () => {
@@ -538,7 +538,7 @@ describe("semantic-tokens", () => {
       ]);
       requests[0]([]);
       await microtasks();
-      assert.ok(spans().length === 0);
+      assert.equal(spans().length, 0);
     });
 
     it("tracks separate edits in one transaction before the server responds", async () => {
@@ -580,7 +580,7 @@ describe("semantic-tokens", () => {
       expectAdjustedTokens();
       requests[0]([]);
       await microtasks();
-      assert.ok(spans().length === 0);
+      assert.equal(spans().length, 0);
     });
   });
 
@@ -607,7 +607,7 @@ describe("semantic-tokens", () => {
     tokens = null;
     provider.invalidate();
     await microtasks();
-    assert.ok(spans().length === 0);
+    assert.equal(spans().length, 0);
   });
 
   describe("choosing one provider", () => {
@@ -680,7 +680,7 @@ describe("semantic-tokens", () => {
       assert.equal(spans().length, 1);
       subscription.dispose();
       await microtasks();
-      assert.ok(spans().length === 0);
+      assert.equal(spans().length, 0);
     });
   });
 
@@ -780,7 +780,7 @@ describe("semantic-tokens", () => {
       moveViewport(200, 220);
       requests[0]([token(100, 0, 1, "string")]);
       await microtasks();
-      assert.ok(stateFor().tokens.length === 0);
+      assert.equal(stateFor().tokens.length, 0);
 
       tick(150);
       await microtasks();
@@ -1092,8 +1092,8 @@ describe("semantic-tokens", () => {
       expectPrefix();
       const element = editor.getElement();
       element.setScrollTop(2000 * element.component.getLineHeight());
-      assert.ok(stateFor().markers.length === 0);
-      assert.ok(spans().length === 0);
+      assert.equal(stateFor().markers.length, 0);
+      assert.equal(spans().length, 0);
       element.setScrollTop(0);
       expectPrefix();
       tick(buffer.stoppedChangingDelay + 1);
@@ -1265,10 +1265,10 @@ describe("semantic-tokens", () => {
       tokens = [];
       provider.invalidate();
       await microtasks();
-      assert.ok(stateFor().markers.length === 0);
+      assert.equal(stateFor().markers.length, 0);
       const element = editor.getElement();
       element.setScrollTop(2000 * element.component.getLineHeight());
-      assert.ok(stateFor().markers.length === 0);
+      assert.equal(stateFor().markers.length, 0);
     });
 
     it("refetches the newly visible rows once scrolling settles", async () => {
@@ -1318,7 +1318,7 @@ describe("semantic-tokens", () => {
       lumine.commands.dispatch(lumine.workspace.getElement(), "semantic-tokens:toggle");
       await microtasks();
       assert.equal(lumine.config.get("semantic-tokens.enabled"), false);
-      assert.ok(spans().length === 0);
+      assert.equal(spans().length, 0);
     });
 
     it("warns when the language keeps a setting of its own", async () => {
@@ -1375,8 +1375,8 @@ describe("semantic-tokens", () => {
       },
     });
     await microtasks();
-    assert.ok(calls.length === 0);
-    assert.ok(spans().length === 0);
+    assert.equal(calls.length, 0);
+    assert.equal(spans().length, 0);
   });
 
   it("reacts immediately to a scoped-only setting change", async () => {
@@ -1387,7 +1387,7 @@ describe("semantic-tokens", () => {
     const rootScope = editor.getRootScopeDescriptor().getScopesArray()[0];
     lumine.config.set("semantic-tokens.enabled", false, { scopeSelector: `.${rootScope}` });
     await microtasks();
-    assert.ok(spans().length === 0);
+    assert.equal(spans().length, 0);
   });
 
   it("drops the tokens of a provider whose subscription is disposed", async () => {
@@ -1401,7 +1401,7 @@ describe("semantic-tokens", () => {
     assert.equal(spans().length, 1);
     subscription.dispose();
     await microtasks();
-    assert.ok(spans().length === 0);
+    assert.equal(spans().length, 0);
   });
 
   it("stops a batched marker build when highlighting is switched off", async () => {
@@ -1415,9 +1415,9 @@ describe("semantic-tokens", () => {
     lumine.config.set("semantic-tokens.enabled", false);
     tick(0);
     await microtasks();
-    assert.ok(state.markers.length === 0);
-    assert.ok(state.layer.getMarkerCount() === 0);
-    assert.ok(state.layerDecoration.overridePropertiesByMarker.size === 0);
+    assert.equal(state.markers.length, 0);
+    assert.equal(state.layer.getMarkerCount(), 0);
+    assert.equal(state.layerDecoration.overridePropertiesByMarker.size, 0);
   });
 
   it("releases the viewport and aborts its pending tokens when the editor is destroyed", async () => {
@@ -1451,8 +1451,8 @@ describe("semantic-tokens", () => {
     resolve([token(0, 0, 5, "string")]);
     addProvider({ semanticTokens: () => [token(0, 0, 5, "keyword")] });
     await microtasks();
-    assert.ok(previousManager.states.size === 0);
-    assert.ok(previousManager.tracker.states.size === 0);
+    assert.equal(previousManager.states.size, 0);
+    assert.equal(previousManager.tracker.states.size, 0);
     assert.equal(manager.tracker.states.has(editor), true);
     assert.deepEqual(classes(), ["semantic-tokens syntax--keyword"]);
     lumine.commands.dispatch(lumine.workspace.getElement(), "semantic-tokens:toggle");

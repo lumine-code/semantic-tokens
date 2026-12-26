@@ -98,10 +98,7 @@ describe("semantic token manager performance boundaries", () => {
     // The provider can start a range request after the scroll but before it settles.
     state.pendingRange = [0, editor.getBuffer().getLastRow()];
     tick(150);
-    assert.deepEqual(
-      measure.mock.calls.map((call) => call.arguments),
-      [[{ margin: 0 }]],
-    );
+    assert.deepEqual(globalThis.callArgs(measure), [[{ margin: 0 }]]);
   });
 
   it("bounds markers to rendered columns on a dense row and updates them on horizontal scroll", async (testContext) => {

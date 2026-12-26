@@ -283,7 +283,7 @@ describe("indexed semantic token cache", () => {
       assert.ok(store.lastEditMetrics.visited < 250);
     }
     store.applyChange(insertion([0, 0], "\n"));
-    assert.ok(store.lastEditMetrics.affected === 0);
+    assert.equal(store.lastEditMetrics.affected, 0);
     assert.ok(store.lastEditMetrics.visited < 250);
     assert.equal(store.tokensInRows(50000, 50039).length, 40);
     assert.ok(store.lastQueryMetrics.visited < 100);
