@@ -81,7 +81,7 @@ The consumer passes an abort signal for each request. It aborts that signal when
 
 - **Whole document** is the default, and `semanticTokens(editor)` is asked.
 - **Cached viewport** is what a large file gets — past 5000 lines, or once a whole-document answer came back with more than 20000 tokens. The full answer is cached, and only tokens covering the screen plus a margin receive markers. Scrolling applies the cached classification synchronously, without another provider request.
-- **Remote viewport** is used when `semanticTokens(editor)` returns `null`. For files past 5000 lines, a provider that supports both modes receives `preferRange: true` and can return `null` to start in viewport mode. `semanticTokensInRange(editor, [startBufferRow, endBufferRow])` receives an inclusive row range covering the screen plus a margin. Scrolling requests newly visible rows after it settles for 150 ms.
+- **Remote viewport** is used when `semanticTokens(editor)` returns `null`. The consumer passes `preferRange: false` even for large files so a provider supporting both modes can supply the full classification once. If the provider declines, `semanticTokensInRange(editor, [startBufferRow, endBufferRow])` receives an inclusive row range covering the screen plus a margin. Scrolling requests newly visible rows after it settles for 150 ms.
 
 Remote viewport mode keeps using range requests for that editor as long as the provider serves ranges. Scrolling, folding, and viewport changes ask for the rows that came into view, including while the first range request is pending. If the provider declines the range, the consumer tries its whole-document method again.
 

@@ -897,6 +897,39 @@ describe("semantic-tokens", () => {
       assert.equal(rangeFetch.mock.callCount(), 0);
     });
 
+    it("keeps enum members ready across short scrolls and jumps with a dual-mode server", async (t) => {
+      const row = "node 1 type pzz 1";
+      editor.setText((row + "\n").repeat(6500));
+      tick(editor.getBuffer().stoppedChangingDelay + 1);
+      const classifications = Array.from({ length: 6500 }, (_, index) =>
+        token(index, row.indexOf("pzz"), 3, "enumMember"),
+      );
+      // Like the IDE provider, decline a full answer when asked to prefer ranges.
+      const full = t.mock.fn((_editor, { preferRange }) => (preferRange ? null : classifications));
+      const range = t.mock.fn((_editor, [first, last]) => classifications.slice(first, last + 1));
+      addProvider({ semanticTokens: full, semanticTokensInRange: range });
+      await microtasks();
+
+      const state = stateFor();
+      assert.equal(state.cachedTokens?.length, classifications.length);
+      const element = editor.getElement();
+      const height = element.component.getLineHeight();
+      for (const top of [5410, 5459, 5460, 5461, 5462, 400, 5411]) {
+        element.setScrollTop(height * top);
+        // No clock advance or promise flush between revealing the rows
+        // and checking the classifications used for this frame.
+        const [first, last] = editor.getVisibleBufferRowRange();
+        const visible = new Set([...state.markerTokens.values()].map(({ row }) => row));
+        for (let index = first; index <= last; index++)
+          assert.ok(visible.has(index), `missing row ${index}`);
+        assert.ok(state.markerTokens.size <= last - first + 101);
+      }
+      tick(150);
+      await microtasks();
+      assert.equal(full.mock.callCount(), 1);
+      assert.equal(range.mock.callCount(), 0);
+    });
+
     it("uses a full answer with bounded decoration in a file past the line budget", async (t) => {
       editor.setText("x\n".repeat(6000));
       tick(editor.getBuffer().stoppedChangingDelay + 1);
