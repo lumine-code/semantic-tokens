@@ -99,6 +99,74 @@ describe("semantic token manager performance boundaries", () => {
     assert.deepEqual(globalThis.callArgs(measure), [[{ margin: 0 }]]);
   });
 
+  it("leaves a large fold out of the marker budget and restores the revealed classifications", async (t) => {
+    const count = 8000;
+    const { state, fullFetch } = await classify(
+      t,
+      "spri\n".repeat(count),
+      Array.from({ length: count }, (_, row) => token(row)),
+    );
+    const component = editor.element.component;
+    const refresh = async () => {
+      component.updateSync();
+      const request = manager.renderCachedTokens(state);
+      for (let i = 0; i < 10 && state.building; i++) {
+        tick(0);
+        await microtasks();
+      }
+      await request;
+      return [...state.markerTokens.values()].map(({ row }) => row);
+    };
+    editor.foldBufferRange([
+      [3, 4],
+      [count - 28, 0],
+    ]);
+    const folded = await refresh();
+    assert.ok(editor.getRenderedBufferRanges().length > 1);
+    assert.ok(folded.includes(2) && folded.includes(count - 27));
+    assert.equal(
+      folded.some((row) => row > 3 && row < count - 28),
+      false,
+    );
+    assert.ok(folded.length < 100);
+    editor.unfoldBufferRow(3);
+    const visible = await refresh();
+    assert.ok(visible.includes(5));
+    assert.equal(fullFetch.mock.callCount(), 1);
+  });
+
+  it("keeps a reserve ahead of a tall scrolling viewport and reuses the overlap on reversal", async (t) => {
+    let first = 1250;
+    t.mock.method(editor, "getVisibleBufferRowRange", ({ margin = 0 } = {}) => [
+      first - margin,
+      first + 61 + margin,
+    ]);
+    const { state, fullFetch } = await classify(
+      t,
+      "spri\n".repeat(9000),
+      Array.from({ length: 9000 }, (_, row) => token(row)),
+    );
+    const retained = state.tokens.tokensInRows(1280, 1280)[0].marker;
+    assert.ok(retained);
+    const translated = t.mock.method(editor, "getRenderedBufferRanges");
+    const rebuild = t.mock.method(manager, "buildMarkers");
+    for (let i = 0; i < 22; i++) {
+      first++;
+      await manager.renderCachedTokens(state);
+    }
+    assert.equal(translated.mock.callCount(), 0);
+    assert.equal(rebuild.mock.callCount(), 0);
+    for (first of [1290, 1260, 1200, 1240]) {
+      await manager.renderCachedTokens(state);
+      assert.ok(state.renderedRange[0] <= first - 60);
+      assert.ok(state.renderedRange[1] >= first + 61 + 60);
+      assert.ok(state.markerTokens.size <= 62 + 192);
+      assert.ok(state.tokens.tokensInRows(1280, 1280)[0].marker === retained);
+    }
+    assert.ok(rebuild.mock.callCount() > 0);
+    assert.equal(fullFetch.mock.callCount(), 1);
+  });
+
   it("bounds markers to rendered columns on a dense row and updates them on horizontal scroll", async (testContext) => {
     editor.update({ softWrapped: false, unwrappedLineLengthLimit: Infinity });
     const { state, fullFetch } = await classify(
@@ -193,7 +261,7 @@ describe("semantic token manager performance boundaries", () => {
         ),
       );
     }
-    assert.equal(state.layerDecoration.overridePropertiesByMarker.size, state.markerTokens.size);
+    assert.equal(state.layer.getMarkerCount(), state.markerTokens.size);
     editor.getBuffer().insert([first, 0], "\n");
     for (const [marker, record] of state.markerTokens)
       assert.equal(marker.getBufferRange().start.row, record.row);

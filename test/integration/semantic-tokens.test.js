@@ -417,7 +417,7 @@ describe("semantic-tokens", () => {
         assert.equal(spans().length, 0);
         assert.equal(stateFor().markers.length, 0);
         assert.equal(stateFor().layer.getMarkerCount(), 0);
-        assert.equal(stateFor().layerDecoration.overridePropertiesByMarker.size, 0);
+        assert.equal(stateFor().layerDecoration.getPropertiesForMarker(marker), undefined);
         await startRefresh();
         assert.equal(spans().length, 0);
         requests[0](replacement ? [token(0, 0, replacement.length, "variable")] : []);
@@ -1407,6 +1407,7 @@ describe("semantic-tokens", () => {
     await microtasks();
     const state = stateFor();
     assert.equal(state.markers.length, 2000);
+    const retired = state.markers.slice();
     const pending = builds.mock.calls.at(-1).result;
     lumine.config.set("semantic-tokens.enabled", false);
     await stopEditClock(t, tick);
@@ -1416,7 +1417,10 @@ describe("semantic-tokens", () => {
     await microtasks();
     assert.equal(state.markers.length, 0);
     assert.equal(state.layer.getMarkerCount(), 0);
-    assert.equal(state.layerDecoration.overridePropertiesByMarker.size, 0);
+    for (const marker of retired) {
+      assert.equal(marker.isDestroyed(), true);
+      assert.equal(state.layerDecoration.getPropertiesForMarker(marker), undefined);
+    }
   });
 
   it("releases the viewport and aborts its pending tokens when the editor is destroyed", async (t) => {

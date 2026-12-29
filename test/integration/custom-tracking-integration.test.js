@@ -99,7 +99,8 @@ describe("semantic token range tracking integration", () => {
       [0, 2],
     ]);
     assert.equal(buffer.getTextInRange(first.getBufferRange()), "sp");
-    assert.equal(state.layerDecoration.overridePropertiesByMarker.size, 1);
+    assert.ok(state.layerDecoration.getPropertiesForMarker(first)?.class);
+    assert.equal(state.layerDecoration.getPropertiesForMarker(removed), undefined);
   });
 
   it("releases the runtime callback and creates one for the current package generation", async () => {

@@ -8,6 +8,21 @@ const geometry = (tokens) => tokens.map(({ row, column, length }) => [row, colum
 const insertion = (at, newText) => ({ oldRange: [at, at], newText });
 
 describe("indexed semantic token cache", () => {
+  it("limits both margins by token count without splitting rows or clipping visible tokens", () => {
+    const tokens = [];
+    for (let row = 0; row < 100; row++) {
+      const count = [20, 50, 80].includes(row) ? 2500 : 1;
+      for (let i = 0; i < count; i++) tokens.push(token(row, i * 5));
+    }
+    const store = new TokenStore(tokens);
+    assert.deepEqual(store.limitPadding([45, 54], [0, 99], 1000), [21, 79]);
+    assert.deepEqual(store.limitPadding([45, 54], [0, 99], 3), [42, 57]);
+    assert.deepEqual(store.limitPadding([45, 54], [44, 55], 3), [44, 55]);
+    assert.deepEqual(store.limitPadding([20, 80], [0, 99], 1000), [0, 99]);
+    store.applyChange(insertion([1, 0], "\n\n"));
+    assert.deepEqual(store.limitPadding([47, 56], [0, 101], 1000), [23, 81]);
+  });
+
   it("queries distant columns without scanning a dense row and retains overlapping tokens", () => {
     const tokens = Array.from({ length: 100000 }, (_, i) => token(0, i * 5));
     const store = new TokenStore(tokens, { measure: true });
