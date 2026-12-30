@@ -309,6 +309,45 @@ describe("semantic token manager performance boundaries", () => {
     assert.equal(state.tokens.tokensInRows(0, 0)[0].type, "class");
   });
 
+  it("keeps adjacent colors and marker owners in sync on the first layout and undo", async (t) => {
+    const { state, fullFetch } = await classify(t, "spriNext", [
+      token(0),
+      { ...token(0, 4), type: "function" },
+    ]);
+    const element = editor.getElement();
+    const records = state.tokens.values();
+    const markers = records.map((record) => record.marker);
+    const check = (word) => {
+      element.component.updateSync();
+      const spans = [...element.querySelectorAll(".line .semantic-tokens")];
+      assert.deepEqual(
+        spans.map((span) => span.textContent),
+        [word, "Next"],
+      );
+      assert.notEqual(spans[0].className, spans[1].className);
+      const current = state.tokens.values();
+      for (const [index, record] of current.entries()) {
+        assert.ok(records[index] === record, "retains classification");
+        assert.ok(markers[index] === record.marker, "retains marker");
+        assert.deepEqual(record.marker.getBufferRange().serialize(), [
+          [0, record.column],
+          [0, record.column + record.length],
+        ]);
+      }
+      assert.equal(fullFetch.mock.callCount(), 1);
+      return spans.map((span) => span.className);
+    };
+    const classes = check("spri");
+    editor.getBuffer().clearUndoStack();
+    editor.setCursorBufferPosition([0, 4]);
+    editor.insertText("ż");
+    assert.deepEqual(check("spriż"), classes);
+    editor.undo();
+    assert.deepEqual(check("spri"), classes);
+    editor.redo();
+    assert.deepEqual(check("spriż"), classes);
+  });
+
   it("edits and scrolls a 100k-token document without enumerating the full cache", async (testContext) => {
     const count = 100000;
     const { state, fullFetch } = await classify(
