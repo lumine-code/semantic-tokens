@@ -847,6 +847,7 @@ describe("semantic-tokens", () => {
     it("caches a large answer and decorates newly visible rows before the scroll handler returns", async (t) => {
       editor.setText("x\n".repeat(20001));
       tick(editor.getBuffer().stoppedChangingDelay + 1);
+      const fetch = t.mock.method(manager, "fetch");
       let fullCalls = 0;
       const rangeFetch = t.mock.fn(globalThis.mockResult.value([]));
       // Providers may return tokens in any order. The rows are real buffer
@@ -859,7 +860,7 @@ describe("semantic-tokens", () => {
         },
         semanticTokensInRange: rangeFetch,
       });
-      await microtasks();
+      await fetch.mock.calls.at(-1).result;
       assert.equal(fullCalls, 1);
       assert.equal(rangeFetch.mock.callCount(), 0);
       assert.ok(stateFor().markers.length > 0);
@@ -892,7 +893,7 @@ describe("semantic-tokens", () => {
 
       // A provider invalidation refreshes the cached classification itself.
       provider.invalidate();
-      await microtasks();
+      await fetch.mock.calls.at(-1).result;
       assert.equal(fullCalls, 2);
       assert.equal(rangeFetch.mock.callCount(), 0);
     });
@@ -907,8 +908,9 @@ describe("semantic-tokens", () => {
       // Like the IDE provider, decline a full answer when asked to prefer ranges.
       const full = t.mock.fn((_editor, { preferRange }) => (preferRange ? null : classifications));
       const range = t.mock.fn((_editor, [first, last]) => classifications.slice(first, last + 1));
+      const fetch = t.mock.method(manager, "fetch");
       addProvider({ semanticTokens: full, semanticTokensInRange: range });
-      await microtasks();
+      await fetch.mock.calls.at(-1).result;
 
       const state = stateFor();
       assert.equal(state.cachedTokens?.length, classifications.length);
@@ -958,12 +960,13 @@ describe("semantic-tokens", () => {
       assert.equal(fullCalls, 1);
     });
 
-    it("renders a large full-only provider without making a marker for every token", async () => {
+    it("renders a large full-only provider without making a marker for every token", async (t) => {
       editor.setText("x\n".repeat(20001));
       tick(editor.getBuffer().stoppedChangingDelay + 1);
       const huge = Array.from({ length: 20001 }, (_, row) => token(row, 0, 1, "variable"));
+      const fetch = t.mock.method(manager, "fetch");
       addProvider({ semanticTokens: () => huge });
-      await microtasks();
+      await fetch.mock.calls.at(-1).result;
       assert.ok(spans().length > 0);
       assert.ok(stateFor().markers.length < 20000);
       const element = editor.getElement();

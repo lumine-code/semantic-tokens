@@ -39,6 +39,52 @@ describe("indexed semantic token cache", () => {
     assert.deepEqual(overlapping.tokensInRange([0, 50], [0, 50]), []);
   });
 
+  it("yields before publishing a large index and discards interrupted work", async () => {
+    const tokens = Array.from({ length: 24000 }, (_, row) => token(row, 3));
+    const previous = new TokenStore(tokens);
+    const first = previous.tokensInRows(0, 0)[0];
+    let active = true;
+    require("node:timers").setImmediate(() => {
+      active = false;
+    });
+    const interrupted = await TokenStore.create(tokens, {
+      reuse: previous,
+      isCurrent: () => active,
+    });
+    assert.ok(interrupted === null, "an interrupted index must remain private");
+    assert.equal(previous.matches(tokens), true);
+
+    const reversed = Object.freeze(tokens.toReversed());
+    const next = await TokenStore.create(reversed, { reuse: previous, isCurrent: () => true });
+    assert.equal(next.matches(tokens), true);
+    assert.ok(next.tokensInRows(0, 0)[0] === first, "retains an unchanged token");
+    assert.equal(reversed[0].row, 23999);
+  });
+
+  it("preserves the provider order of tied tokens across sorted runs", async () => {
+    const records = Array.from({ length: 9500 }, (_, index) =>
+      token((7 * index) % 29, index % 5, index % 23 ? 1 : 0, String(index)),
+    );
+    const source = Object.freeze(records);
+    const sorted = source
+      .filter((record) => record.length)
+      .sort((a, b) => a.row - b.row || a.column - b.column);
+    const index = await TokenStore.create(source, { isCurrent: () => true });
+    assert.ok(index.matches(sorted));
+    assert.equal(index.length, sorted.length);
+    assert.equal(source[0].length, 0);
+
+    let active = true;
+    const discarded = await TokenStore.create(source, {
+      isCurrent() {
+        const current = active;
+        active = false;
+        return current;
+      },
+    });
+    assert.ok(discarded === null, "stops during ordering before allocating the index");
+  });
+
   it("keeps interval bounds correct across lazy row and column shifts", () => {
     const store = new TokenStore(
       Array.from({ length: 1000 }, (_, i) => token(Math.floor(i / 50), (i % 50) * 5)),

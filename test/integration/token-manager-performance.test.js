@@ -50,6 +50,7 @@ describe("semantic token manager performance boundaries", () => {
     editor.setText(source);
     tick(editor.getBuffer().stoppedChangingDelay + 1);
     const emitter = new Emitter();
+    const accept = testContext.mock.method(manager, "acceptTokens");
     const fullFetch = testContext.mock.fn(globalThis.mockResult.value(tokens));
     disposables.add(
       mainModule.consumeSemanticTokens({
@@ -59,6 +60,8 @@ describe("semantic token manager performance boundaries", () => {
       }),
       emitter,
     );
+    await microtasks();
+    await accept.mock.calls.at(-1).result;
     await microtasks();
     const state = manager.states.get(editor);
     // The small-document fixture deliberately spans all ten marker batches.
@@ -288,6 +291,32 @@ describe("semantic token manager performance boundaries", () => {
     await pending;
     assert.equal(state.tokens, store);
     assert.equal(store.values()[0].length, 5);
+  });
+
+  it("keeps the previous index editable when a new classification is interrupted", async (t) => {
+    const { state, fullFetch } = await classify(t, "spri", [token(0)]);
+    const old = state.tokens;
+    const marker = old.tokensInRows(0, 0)[0].marker;
+    const before = Array.from({ length: 40000 }, (_, i) => token(i));
+    fullFetch.mock.mockImplementation(globalThis.mockResult.value(before));
+    const entered = Promise.withResolvers();
+    const Store = old.constructor;
+    const create = Store.create;
+    t.mock.method(Store, "create", (...args) => {
+      const result = create(...args);
+      entered.resolve();
+      return result;
+    });
+    const pending = manager.fetch(state);
+    await entered.promise;
+    assert.ok(state.tokens === old, "publishes only a complete index");
+    editor.getBuffer().insert([0, 2], "x");
+    await pending;
+    assert.ok(state.tokens === old, "retains the translated index");
+    assert.equal(state.tokens.length, 1);
+    assert.equal(state.tokens.tokensInRows(0, 0)[0].length, 5);
+    assert.ok(state.markerTokens.has(marker), "keeps the existing marker");
+    assert.equal(marker.getBufferRange().end.column, 5);
   });
 
   it("does not rescan a sparse viewport's whole old index to retain its few markers", async (testContext) => {
