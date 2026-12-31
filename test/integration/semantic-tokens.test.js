@@ -1,4 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
+const { setImmediate: nextTurn } = require("node:timers/promises");
 const { startEditClock, stopEditClock } = require("./editor-fixtures");
 const assert = require("node:assert/strict");
 const os = require("os");
@@ -155,6 +156,91 @@ describe("semantic-tokens", () => {
     await microtasks();
     assert.equal(before.isDestroyed(), true);
     assert.deepEqual(classes(), ["semantic-tokens syntax--string"]);
+  });
+
+  it("combines invalidations for a covered tab and keeps its latest colors ready", async (t) => {
+    const element = editor.getElement();
+    assert.ok(element.isConnected);
+    const calls = [];
+    let active = true;
+    t.mock.method(element, "isVisible", () => active);
+    const provider = addProvider({
+      semanticTokens: (_editor, { signal }) => {
+        calls.push(signal);
+        return [token(0, 0, 5, "keyword")];
+      },
+    });
+    await microtasks();
+    const old = stateFor().tokens;
+    const pending = Promise.withResolvers();
+    provider.semanticTokens = (_editor, { signal }) => {
+      calls.push(signal);
+      return pending.promise;
+    };
+    provider.invalidate({ editor });
+    const inflight = calls.at(-1);
+    assert.equal(inflight.aborted, false);
+    const previous = calls.length;
+    active = false;
+    element.emitter.emit("did-change-visibility", false);
+    provider.semanticTokens = (_editor, { signal }) => {
+      calls.push(signal);
+      return [token(0, 0, 5, "number")];
+    };
+    provider.invalidate();
+    assert.equal(inflight.aborted, true);
+    provider.invalidate({ editor });
+    provider.invalidate();
+    assert.equal(calls.length, previous);
+    assert.ok(stateFor().tokens === old, "keeps the previous complete answer");
+    pending.resolve([token(0, 0, 5, "class")]);
+    await nextTurn();
+    await microtasks();
+    assert.equal(calls.length, previous + 1);
+    assert.equal(stateFor().tokens.values()[0].type, "number");
+    active = true;
+    element.emitter.emit("did-change-visibility", true);
+    await microtasks();
+    assert.equal(calls.length, previous + 1);
+    assert.deepEqual(classes(), ["semantic-tokens syntax--constant syntax--numeric"]);
+  });
+
+  it("consumes a queued update on reveal and drops it on edit or detach", async (t) => {
+    const element = editor.getElement();
+    let active = true;
+    t.mock.method(element, "isVisible", () => active);
+    const request = t.mock.fn(() => [token(0, 0, 5, "variable")]);
+    const provider = addProvider({ semanticTokens: request });
+    await microtasks();
+    const hide = () => {
+      active = false;
+      element.emitter.emit("did-change-visibility", false);
+      provider.invalidate({ editor });
+    };
+    const calls = request.mock.callCount();
+    hide();
+    assert.equal(request.mock.callCount(), calls);
+    active = true;
+    element.emitter.emit("did-change-visibility", true);
+    assert.equal(request.mock.callCount(), calls + 1);
+    await nextTurn();
+    assert.equal(request.mock.callCount(), calls + 1);
+    hide();
+    editor.getBuffer().insert([0, 1], "x");
+    await nextTurn();
+    assert.equal(request.mock.callCount(), calls + 1);
+    tick(editor.getBuffer().stoppedChangingDelay + 1);
+    await microtasks();
+    assert.equal(request.mock.callCount(), calls + 2);
+    hide();
+    await lumine.commands.dispatch(element, "semantic-tokens:refresh");
+    assert.equal(request.mock.callCount(), calls + 3);
+    await nextTurn();
+    assert.equal(request.mock.callCount(), calls + 3);
+    hide();
+    manager.detachEditor(editor);
+    await nextTurn();
+    assert.equal(request.mock.callCount(), calls + 3);
   });
 
   it("keeps the tokens on screen when a provider fails transiently", async () => {

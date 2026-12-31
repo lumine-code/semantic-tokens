@@ -79,6 +79,8 @@ A token is **single-line**: `row` and `column` are buffer coordinates, and `leng
 
 The consumer passes an abort signal for each request. It aborts that signal when the editor changes or a newer request takes over. Providers may forward it to their backend.
 
+For a covered tab, the consumer retires an invalidated response immediately and combines notifications received before the next turn. It still refreshes in the background. Revealing the tab or requesting an explicit refresh starts that work immediately. The previous complete index stays available while a large replacement is being built.
+
 - **Whole document** is the default, and `semanticTokens(editor)` is asked.
 - **Cached viewport** is what a large file gets — past 5000 lines, or once a whole-document answer came back with more than 20000 tokens. The full answer is cached, and only tokens covering the screen plus a margin receive markers. Scrolling applies the cached classification synchronously, without another provider request.
 - **Remote viewport** is used when `semanticTokens(editor)` returns `null`. The consumer passes `preferRange: false` even for large files so a provider supporting both modes can supply the full classification once. If the provider declines, `semanticTokensInRange(editor, [startBufferRow, endBufferRow])` receives an inclusive row range covering the screen plus a margin. Scrolling requests newly visible rows after it settles for 150 ms.
