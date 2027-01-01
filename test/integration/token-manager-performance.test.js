@@ -319,6 +319,89 @@ describe("semantic token manager performance boundaries", () => {
     assert.equal(marker.getBufferRange().end.column, 5);
   });
 
+  it("retains unchanged visible colors across a sparse replacement after a translated edit", async (t) => {
+    const incoming = Array.from({ length: 11000 }, (_, row) => token(row));
+    const { state, fullFetch } = await classify(t, "spri\n".repeat(incoming.length), incoming);
+    let at = 500;
+    t.mock.method(manager.tracker, "rangeForEditor", () => [at, at + 30]);
+    t.mock.method(manager.tracker, "columnRangesForEditor", () => null);
+    await manager.renderCachedTokens(state);
+    const old = state.tokens;
+    const before = old.tokensInRows(at, at + 30);
+    assert.ok(before.every((r) => r.marker));
+    const kept = before.map((r) => r.marker);
+    editor.getBuffer().insert([0, 0], "intro\n");
+    await microtasks();
+    await manager.renderCachedTokens(state);
+    assert.deepEqual(kept[2].getBufferRange().serialize(), [
+      [503, 0],
+      [503, 4],
+    ]);
+    const previous = t.mock.method(old, "orderedTokens");
+    const replacement = incoming.map((r) => ({ ...r, row: r.row + 1 }));
+    replacement[at].type = "class";
+    replacement[at + 1].modifiers = ["readonly"];
+    const removed = t.mock.method(manager, "destroyMarker");
+    fullFetch.mock.mockImplementation(globalThis.mockResult.value(replacement));
+    await manager.fetch(state);
+    assert.ok(state.tokens !== old);
+    assert.equal(previous.mock.callCount(), 0, "scanned the entire previous document");
+    assert.equal(
+      removed.mock.callCount(),
+      2,
+      "only the two new classifications retire their markers",
+    );
+    for (const [i, record] of state.tokens.tokensInRows(at + 1, at + 31).entries()) {
+      assert.equal(record.row, at + 1 + i);
+      assert.equal(kept[i].isDestroyed(), i < 2, "wrong marker retired at index " + i);
+      assert.ok(record.marker && !record.marker.isDestroyed());
+      assert.ok(state.markerTokens.get(record.marker) === record);
+      if (i < 2) assert.equal(state.layerDecoration.getPropertiesForMarker(kept[i]), undefined);
+      else assert.ok(kept[i] === record.marker, "lost a stable marker");
+    }
+    assert.ok(!replacement.some((v) => v.marker));
+    const now = state.tokens;
+    removed.mock.resetCalls();
+    replacement.at(-1).type = "class";
+    await manager.fetch(state);
+    assert.ok(state.tokens !== now);
+    assert.equal(removed.mock.callCount(), 0);
+    at = 10200;
+    await manager.renderCachedTokens(state);
+    at = 500;
+    await manager.renderCachedTokens(state);
+    const first = state.tokens.tokensInRows(501, 501)[0];
+    assert.equal(first.type, "class");
+    assert.ok(state.markerTokens.get(first.marker) === first);
+    assert.deepEqual(first.marker.getBufferRange().serialize(), [
+      [501, 0],
+      [501, 4],
+    ]);
+  });
+
+  it("does not walk the middle of a folded document while accepting changes outside the viewport", async (t) => {
+    const incoming = Array.from({ length: 10000 }, (_, row) => token(row));
+    const { state, fullFetch } = await classify(t, "spri\n".repeat(incoming.length), incoming);
+    const old = state.tokens;
+    const { Range } = require("lumine");
+    const columns = [new Range([0, 0], [10, 4]), new Range([9970, 0], [9999, 4])];
+    t.mock.method(manager.tracker, "rangeForEditor", () => [0, 9999]);
+    t.mock.method(manager.tracker, "columnRangesForEditor", () => columns);
+    state.renderedRange = null;
+    await manager.renderCachedTokens(state);
+    assert.ok(state.markerTokens.size > 20 && state.markerTokens.size < 50);
+    const values = t.mock.method(old, "orderedTokens"),
+      rows = t.mock.method(old, "tokensInRows");
+    const modified = incoming.slice();
+    modified[1000] = { ...token(1000), type: "class" };
+    fullFetch.mock.mockImplementation(globalThis.mockResult.value(modified));
+    await manager.fetch(state);
+    assert.equal(values.mock.callCount(), 0);
+    assert.equal(rows.mock.callCount(), 0);
+    assert.ok(state.markerTokens.size > 20 && state.markerTokens.size < 50);
+    assert.equal(state.tokens.tokensInRows(1000, 1000)[0].marker, null);
+  });
+
   it("does not rescan a sparse viewport's whole old index to retain its few markers", async (testContext) => {
     const tokens = Array.from({ length: 50000 }, (_, row) => token(row));
     const { state, fullFetch } = await classify(

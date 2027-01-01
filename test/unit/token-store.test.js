@@ -17,6 +17,41 @@ function token(index) {
 }
 
 describe("semantic token index construction", () => {
+  it("bounds reuse by the number of records, including after a lazy row shift", (t) => {
+    const source = Array.from({ length: 5000 }, (_, i) => token(i));
+    const index = new TokenStore(source, { measure: true });
+    const chosen = index.tokensInRows(148, 149);
+    index.applyChange(edit([1, 0], [1, 0], "three\nlines\nadded\n"));
+    const walk = t.mock.method(index, "tokensInRows");
+    const full = t.mock.method(index, "orderedTokens");
+    assert.equal(index.reuseWindow([151, 152], 19), null);
+    assert.equal(index.reuseWindow([152, 151], 20), null);
+    assert.equal(index.reuseWindow([0, 502], 20), null);
+    assert.equal(walk.mock.callCount(), 0, "collected an oversized or empty range");
+    const reuse = index.reuseWindow([151, 152], 20);
+    assert.equal(walk.mock.callCount(), 1);
+    assert.ok(index.lastQueryMetrics.visited < 100);
+    const refreshed = source.map((t) => (t.row < 1 ? t : { ...t, row: t.row + 3 }));
+    const next = new TokenStore(refreshed, { reuse });
+    const retained = next.tokensInRows(151, 152);
+    assert.equal(retained.length, 20);
+    assert.ok(
+      retained.every((v, i) => v === chosen[i]),
+      "lost translated tokens",
+    );
+    assert.equal(full.mock.callCount(), 0);
+    assert.ok(next.matches(refreshed));
+    assert.equal(source[1480].row, 148);
+  });
+
+  it("skips a dense single row without enumerating it", (t) => {
+    const dense = Array.from({ length: 4096 }, (_, i) => ({ ...token(i), row: 15, column: i * 5 }));
+    const index = new TokenStore(dense);
+    const query = t.mock.method(index, "tokensInRows");
+    assert.equal(index.reuseWindow([15, 15], 2000), null);
+    assert.equal(query.mock.callCount(), 0);
+  });
+
   it("keeps the same owners and bounds while editing a dense row after a lazy row shift", () => {
     let expected = Array.from({ length: 12000 }, (_, i) => ({
       ...token(i),
