@@ -103,6 +103,80 @@ describe("semantic token range tracking integration", () => {
     assert.equal(state.layerDecoration.getPropertiesForMarker(removed), undefined);
   });
 
+  for (const count of [64, 128]) {
+    it(
+      "keeps all token ranges in a column of " + count + " replacements through undo and redo",
+      async () => {
+        const rows = (fn) => Array.from({ length: count }, (_, row) => fn(row));
+        const original = rows(() => "code + tail").join("\n");
+        await setTextAndWait(editor, original);
+        const state = await classify(
+          rows((row) => [
+            { row, column: 0, length: 4, type: "enum" },
+            { row, column: 7, length: 4, type: "function" },
+          ]).flat(),
+        );
+        const buffer = editor.getBuffer();
+        const selection = rows((row) => [
+          [row, 1],
+          [row, 3],
+        ]);
+        editor.setSelectedBufferRanges(selection, { reversed: true });
+        buffer.clearUndoStack();
+        const check = async (edited) => {
+          await microtasks();
+          const length = edited ? 5 : 4;
+          const expected = rows((row) => [
+            [
+              [row, 0],
+              [row, length],
+            ],
+            [
+              [row, length + 3],
+              [row, length + 7],
+            ],
+          ]).flat();
+          const values = state.tokens.tokensInRows(0, count - 1);
+          assert.deepEqual(
+            values.map(({ row, column, length }) => [
+              [row, column],
+              [row, column + length],
+            ]),
+            expected,
+          );
+          assert.deepEqual(
+            values.map(({ marker }) => marker.getBufferRange().serialize()),
+            expected,
+          );
+          assert.ok(
+            values.every(({ marker }) => marker.isValid() && !marker.isDestroyed()),
+            "valid token markers",
+          );
+          assert.deepEqual(
+            editor.getSelectedBufferRanges().map((range) => range.serialize()),
+            edited
+              ? rows((row) => [
+                  [row, 4],
+                  [row, 4],
+                ])
+              : selection,
+          );
+          if (!edited)
+            assert.ok(
+              editor.getSelections().every((selection) => selection.isReversed()),
+              "selection direction restored",
+            );
+          assert.equal(editor.getText(), edited ? original.replaceAll("code", "cŻółe") : original);
+        };
+        editor.insertText("Żół", { autoIndent: false });
+        await check(true);
+        editor.undo();
+        await check(false);
+        editor.redo();
+        await check(true);
+      },
+    );
+  }
   it("releases the runtime callback and creates one for the current package generation", async () => {
     const state = await classify([{ row: 0, column: 0, length: 4, type: "enum" }]);
     const previousLayer = state.layer;
